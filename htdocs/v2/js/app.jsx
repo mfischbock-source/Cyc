@@ -12,6 +12,8 @@ var LS_PANTALLA = "v2_pantalla_activa";
 // (Control interno y Capacitación ya existen: control.jsx y capacitacion.jsx, 11/2026.)
 var PLACEHOLDERS = [];
 var GRUPOS = ["Calidad de audios", "Capacitación", "Configuración"];
+// La barra muestra solo los grupos; sus pantallas aparecen al tocarlos (03/12/2026).
+var ICONO_GRUPO = { "Calidad de audios": "🎧", "Capacitación": "🎓", "Configuración": "⚙️" };
 
 // Permiso que pide cada pantalla (V2.puede). Las que no figuran acá las ve cualquier rol con acceso.
 var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
@@ -228,6 +230,8 @@ function Shell(props) {
   var stAct = useState(function () { var g = leerUltimaPantalla(); return (g && idValido(g)) ? g : primerItemId(); });
   var activo = stAct[0], setActivo = stAct[1];
   var stMenu = useState(false), menuAbierto = stMenu[0], setMenuAbierto = stMenu[1];
+  var stAbiertos = useState({}), abiertos = stAbiertos[0], setAbiertos = stAbiertos[1];   // grupo → desplegado
+  var alternarGrupo = function (g) { setAbiertos(function (p) { var n = Object.assign({}, p); n[g] = !p[g]; return n; }); };
 
   var ir = function (id) { setActivo(id); guardarUltimaPantalla(id); setMenuAbierto(false); };
   V2._navegar = ir;   // V2.irA(id, datos) navega desde cualquier pantalla
@@ -246,11 +250,16 @@ function Shell(props) {
       {GRUPOS.map(function (grupo) {
         var items = itemsPorGrupo(grupo);
         if (!items.length) return null;
+        var abierto = !!abiertos[grupo];
+        var contieneActiva = items.some(function (it) { return it.id === activo; });
         return <div key={grupo}>
-          <div className="v2-nav-grupo">{grupo}</div>
-          {items.map(function (it) {
+          <button type="button" className={"v2-nav-grupo-btn" + (contieneActiva ? " v2-nav-grupo-activo" : "")} aria-expanded={abierto} onClick={function () { alternarGrupo(grupo); }}>
+            <span>{ICONO_GRUPO[grupo] || ""} {grupo}</span>
+            <span aria-hidden="true" className="v2-nav-grupo-flecha">{abierto ? "▾" : "▸"}</span>
+          </button>
+          {abierto && items.map(function (it) {
             var clase = "v2-nav-item" + (it.id === activo ? " v2-nav-item-activa" : "") + (it.esPlaceholder ? " v2-nav-item-prox" : "");
-            return <button key={it.id} type="button" className={clase} onClick={function () { ir(it.id); }}>
+            return <button key={it.id} type="button" className={clase} style={{ paddingLeft: 26 }} onClick={function () { ir(it.id); }}>
               <span>{it.icono} {it.titulo}</span>
               {it.esPlaceholder && <span className="v2-nav-item-prox-etq">próximamente</span>}
             </button>;
