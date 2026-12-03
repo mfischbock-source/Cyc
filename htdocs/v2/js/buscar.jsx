@@ -326,6 +326,7 @@
             ? "No se pudo cargar el audio. En local la Mac no ve el NAS: arrancá el server con dev-router.php (pide el audio a producción) y con la VPN conectada."
             : "No se pudo cargar el audio (puede no estar en el NAS todavía).");
         }} />
+      {!err && <div style={{ marginTop: 6 }}><BotonDescargarAudio grabacion={props.fila.grabacion} fila={props.fila} /></div>}
       {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
     </div>;
   }
@@ -583,7 +584,7 @@
       <div style={{ background: "#f7faf5", border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.6 }}>
         <b>Motivo:</b> {motivo}. La IA no puntúa llamadas sin conversación real con el titular, para no bajar el score del gestor.
       </div>
-      {r.grabacion && <div style={{ marginTop: 12 }}><BotonDescargarDetalle resultado={r} fila={props.fila} mapaOps={props.mapaOps} /></div>}
+      {r.grabacion && <div style={{ marginTop: 12 }}><BotonDescargarAudio grabacion={r.grabacion} resultado={r} fila={props.fila} mapaOps={props.mapaOps} /></div>}
     </V2.Modal>;
   }
 
@@ -625,39 +626,46 @@
     return L.join("\r\n");
   }
   function nombreSeguro(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "x"; }
-  function descargarConDetalle(r, f, mapaOps) {
-    if (!window.JSZip) return Promise.reject(new Error("No se pudo cargar el compresor de archivos (revisá la conexión)."));
-    var grab = r.grabacion || f.grabacion;
+  // ── Descargas individuales: el archivo de audio va directo a la carpeta Descargas del navegador ──
+  function guardarArchivo(blob, nombre) {
+    var url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+  // Nombre legible: fecha_cliente_ID[_calificación].wav
+  function nombreAudio(grab, f, r, blob) {
+    var ext = (/\.(wav|mp3|gsm|ogg)$/i.exec(String(grab)) || [])[1] || (blob && blob.type.indexOf("mpeg") >= 0 ? "mp3" : "wav");
+    var nivel = r ? (r.es_valida === false ? "no_apta" : (typeof r.score === "number" ? nombreNivel(r.score) : "")) : "";
+    var partes = [String(f.inicio || (r && r.fecha) || "").slice(0, 10), (r && r.cliente) || f.cliente, (r && r.idLlamada) || f.idLlamada, nivel].filter(Boolean);
+    return (partes.length ? partes.map(nombreSeguro).join("_") : nombreSeguro(String(grab).split(/[\\/]/).pop())) + "." + ext.toLowerCase();
+  }
+  function descargarAudio(grab, f, r) {
     if (!grab) return Promise.reject(new Error("Esta llamada no tiene grabación."));
     return fetch(V2.urlAudio(grab), { credentials: "same-origin" }).then(function (resp) {
       var ct = resp.headers.get("content-type") || "";
       if (!resp.ok || ct.indexOf("json") >= 0 || ct.indexOf("html") >= 0) throw new Error("No se pudo traer el audio del servidor (puede no estar en el NAS todavía).");
       return resp.blob();
-    }).then(function (audio) {
-      var zip = new window.JSZip();
-      var nomAudio = String(grab).split(/[\\/]/).pop() || "grabacion.wav";
-      if (!/\.(wav|mp3|gsm|ogg)$/i.test(nomAudio)) nomAudio += (audio.type.indexOf("mpeg") >= 0 ? ".mp3" : ".wav");
-      zip.file(nomAudio, audio);
-      zip.file("detalle.txt", "\ufeff" + textoDetalle(r, f, mapaOps));
-      return zip.generateAsync({ type: "blob" });
-    }).then(function (blob) {
-      var nivel = r.es_valida === false ? "no_apta" : nombreNivel(r.score);
-      var url = URL.createObjectURL(blob), a = document.createElement("a");
-      a.href = url; a.download = "llamada_" + nombreSeguro(r.idLlamada || f.idLlamada || grab) + "_" + nombreSeguro(nivel) + ".zip";
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
-    });
+    }).then(function (audio) { guardarArchivo(audio, nombreAudio(grab, f || {}, r, audio)); });
   }
-  function BotonDescargarDetalle(props) { // {resultado, fila, mapaOps}
+  function descargarDetalle(r, f, mapaOps) {
+    var nivel = r.es_valida === false ? "no_apta" : nombreNivel(r.score);
+    guardarArchivo(new Blob(["\ufeff" + textoDetalle(r, f, mapaOps)], { type: "text/plain;charset=utf-8" }),
+      "detalle_" + nombreSeguro(r.idLlamada || f.idLlamada || r.grabacion) + "_" + nombreSeguro(nivel) + ".txt");
+  }
+  // Botón "Descargar audio" (+ link al detalle de la calificación si hay resultado).
+  function BotonDescargarAudio(props) { // {grabacion, fila, resultado?, mapaOps, chico}
     var st = useState(""); var estado = st[0], setEstado = st[1];
-    if (!V2.puede("descargar")) return null;
+    if (!V2.puede("descargar") || !props.grabacion) return null;
     var ir = function () {
       setEstado("…");
-      descargarConDetalle(props.resultado, props.fila || {}, props.mapaOps).then(function () { setEstado("ok"); }, function (e) { setEstado((e && e.message) || "No se pudo descargar."); });
+      descargarAudio(props.grabacion, props.fila || {}, props.resultado).then(function () { setEstado("ok"); }, function (e) { setEstado((e && e.message) || "No se pudo descargar."); });
     };
-    return <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <V2.Boton tipo="secundario" chico disabled={estado === "…"} onClick={ir} title="Baja un .zip con la grabación y un detalle.txt que justifica la calificación">{estado === "…" ? "Preparando…" : "⬇ Descargar audio con detalle"}</V2.Boton>
-      {estado === "ok" && <span className="v2-sub" style={{ display: "inline" }}>Listo.</span>}
+    return <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <V2.Boton tipo="secundario" chico disabled={estado === "…"} onClick={ir} title="Baja el archivo de audio a la carpeta Descargas">{estado === "…" ? "Descargando…" : "⬇ Descargar audio"}</V2.Boton>
+      {props.resultado && <a style={{ cursor: "pointer", fontSize: 12 }} title="Archivo de texto con la calificación y su justificación"
+        onClick={function () { descargarDetalle(props.resultado, props.fila || {}, props.mapaOps); }}>Descargar detalle de la calificación (.txt)</a>}
+      {estado === "ok" && <span className="v2-sub" style={{ display: "inline" }}>Listo: quedó en Descargas.</span>}
       {estado && estado !== "…" && estado !== "ok" && <span style={{ fontSize: 12, color: V2.C.danger }}>{estado}</span>}
     </span>;
   }
@@ -713,7 +721,7 @@
         <b>Recomendación.</b> {an.recomendacion}
       </div>}
 
-      {r.grabacion && <div><BotonDescargarDetalle resultado={r} fila={f} mapaOps={props.mapaOps} /></div>}
+      {r.grabacion && <div><BotonDescargarAudio grabacion={r.grabacion} resultado={r} fila={f} mapaOps={props.mapaOps} /></div>}
       {r.grabacion && <div style={{ background: V2.C.dark, borderRadius: 8, padding: "9px 12px" }}>
         <div style={{ fontSize: 10, color: "rgba(255,255,255,.55)", marginBottom: 6 }}>Audio de la llamada</div>
         <audio controls preload="none" src={V2.urlAudio(r.grabacion)} style={{ width: "100%" }} />
