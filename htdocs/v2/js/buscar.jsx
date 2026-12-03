@@ -266,7 +266,7 @@
     };
     return <div className="v2-kpis">
       {item(props.total, "llamadas encontradas")}
-      {item(ultimos.length, "ya analizadas", "En esta página, con cualquier tipo de análisis")}
+      {item(ultimos.length, "analizadas", "Analizadas en esta página desde que abriste la pantalla")}
       {item(prom === null ? null : (prom + "%"), "cumplimiento promedio", "Promedio del último análisis de cada llamada, en esta página")}
       {item(riesgo, "calificadas “" + bajo.nombre + "”", "De las analizadas en esta página")}
     </div>;
@@ -788,25 +788,13 @@
       };
     };
 
-    // Trae TODOS los análisis guardados de las llamadas de la página (cualquier tipo), de a 10 grabaciones.
-    var cargarResultadosDePagina = function (filas) {
-      if (!filas || !filas.length) return;
-      var grabs = filas.filter(function (f) { return !f.sinGrabacion && f.grabacion; }).map(function (f) { return f.grabacion; });
-      var lotes = []; for (var i = 0; i < grabs.length; i += 10) lotes.push(grabs.slice(i, i + 10));
-      lotes.forEach(function (lote) {
-        if (!lote.length) return;
-        V2.db.collection(V2.config.col.resultados).where("grabacion", "in", lote).get()
-          .then(function (sn) { var n = {}; sn.docs.forEach(function (d) { n[d.id] = d.data(); }); setResultadosMap(function (prev) { return Object.assign({}, prev, n); }); })
-          .catch(function () {});
-      });
-    };
-
+    // Buscar NO trae ni muestra análisis: el resultado aparece recién cuando se analiza la llamada
+    // (con "Analizar" en la fila o tildando varias). Si ese mismo análisis ya existía, se reusa sin pagar.
     var ejecutarBusqueda = function (pagina) {
       setErrBusq(""); setBuscando(true);
       var body = armarBody(pagina);
       V2.api(V2.config.api.buscar, body, 60000).then(function (d) {
         setResultado(d); setBuscando(false);
-        cargarResultadosDePagina(d.filas || []);
       }).catch(function (e) { setBuscando(false); setErrBusq((e && e.message) || "Error buscando."); });
     };
 
@@ -914,10 +902,19 @@
       enCursoRef.current[fila.grabacion] = true;
       setErroresFila(function (p) { var n = Object.assign({}, p); delete n[fila.grabacion]; return n; });
       setProcesandoFila(function (p) { var n = Object.assign({}, p); n[fila.grabacion] = "🎙 Transcribiendo…"; return n; });
-      return obtenerTranscripcion(fila).then(function (t) {
-        setProcesandoFila(function (p) { var n = Object.assign({}, p); n[fila.grabacion] = "🤖 Analizando…"; return n; });
-        return analizarConTranscripcion(fila, metodo, t.transcripcion).then(function (analisisObj) {
-          return guardarResultado(fila, metodo, t.transcripcion, t.motor, analisisObj);
+      var idRes = V2.idResultado(fila.grabacion, metodo.id);
+      // Mismo análisis ya hecho antes (mismo parámetro y mismo prompt): se muestra ese, sin volver a pagar.
+      return V2.db.collection(V2.config.col.resultados).doc(idRes).get().catch(function () { return null; }).then(function (prev) {
+        var d = prev && prev.exists ? prev.data() : null;
+        if (d && d.promptUsado === metodo.prompt) {
+          setResultadosMap(function (p) { var n = Object.assign({}, p); n[idRes] = d; return n; });
+          return;
+        }
+        return obtenerTranscripcion(fila).then(function (t) {
+          setProcesandoFila(function (p) { var n = Object.assign({}, p); n[fila.grabacion] = "🤖 Analizando…"; return n; });
+          return analizarConTranscripcion(fila, metodo, t.transcripcion).then(function (analisisObj) {
+            return guardarResultado(fila, metodo, t.transcripcion, t.motor, analisisObj);
+          });
         });
       }).catch(function (e) {
         if (e && (e.codigo === "openai_sin_credito" || e.codigo === "anthropic_sin_credito" || e.codigo === "sin_motor")) {
