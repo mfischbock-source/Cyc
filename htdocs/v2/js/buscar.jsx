@@ -11,6 +11,18 @@
   var NOTA_LABEL = { 1: "Deficiente", 2: "Regular", 3: "Bueno" };
 
   // ── Helpers puros (probados contra la lógica del frontend viejo) ───────────────────────
+  // Campo único "Deudor": separa lo escrito en nombre (palabras con letras) y números (DNI, teléfono,
+  // ID de llamada; el servidor los reconoce por el largo). Ej.: "garcia maria 20123456".
+  function separarDeudor(texto) {
+    var palabras = [], nums = [];
+    String(texto || "").split(/[\s,;]+/).forEach(function (t) {
+      if (!t) return;
+      if (/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(t)) palabras.push(t); else nums.push(t);
+    });
+    return { nombre: palabras.join(" ").trim(), numeros: parseNumerosMasivo(nums.join(" ")), numerosInvalidos: nums.filter(function (t) { var d = t.replace(/\D/g, ""); return d && (d.length < 4 || d.length > 13); }) };
+  }
+  function tipoNumero(d) { var L = d.length; return L === 9 ? "ID de llamada" : (L >= 10 ? "teléfono" : (L >= 7 ? "DNI" : "operador / contacto")); }
+
   function parseNumerosMasivo(texto) {
     var tokens = String(texto || "").split(/[\s,;]+/);
     var out = [], vistos = {};
@@ -79,7 +91,7 @@
     }
   }
   function filtrosIniciales() {
-    return { desde: V2.primeroDeMes(), hasta: V2.hoy(), clientes: [], crms: [], tipifs: [], gestores: [], buscarAlguien: "", deudor: "" };
+    return { desde: V2.primeroDeMes(), hasta: V2.hoy(), clientes: [], crms: [], tipifs: [], gestores: [], deudor: "" };
   }
   // Carteras disponibles para el panel: si hay clientes tildados, solo las suyas; si no, todas (con su cliente dueño).
   function carterasDisponibles(catalogo, clientesSel) {
@@ -178,7 +190,12 @@
     var stMasivoAbierto = useState(false); var masivoAbierto = stMasivoAbierto[0], setMasivoAbierto = stMasivoAbierto[1];
     var fileRef = useRef(null);
     var errDias = diffDias(f.desde, f.hasta) > 45 ? ("El rango no puede superar 45 días (hoy: " + diffDias(f.desde, f.hasta) + ").") : "";
-    var errDeudor = f.deudor && f.deudor.trim().length > 0 && f.deudor.trim().length < 3 ? "El nombre del deudor necesita al menos 3 letras." : "";
+    var sep = separarDeudor(f.deudor);
+    var errDeudor = sep.nombre && sep.nombre.replace(/\s/g, "").length < 3 ? "El nombre del deudor necesita al menos 3 letras."
+      : (sep.numerosInvalidos.length ? ("“" + sep.numerosInvalidos[0] + "” no es un DNI (7-8 dígitos), teléfono (10-13) ni ID de llamada (9).") : "");
+    var resumenDeudor = [];
+    if (sep.nombre) resumenDeudor.push("nombre “" + sep.nombre + "”");
+    sep.numeros.forEach(function (d) { resumenDeudor.push(tipoNumero(d) + " " + d); });
 
     return <aside className="v2-facetas" aria-label="Filtros">
       <div>
@@ -209,14 +226,14 @@
       </div>
 
       <div>
-        <h3>Buscar a alguien</h3>
+        <h3><label htmlFor="buscar-deudor">Deudor</label></h3>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
-          <V2.Campo etiqueta="DNI, teléfono o ID de llamada">
-            <input placeholder="Uno o varios" value={f.buscarAlguien} onChange={function (e) { setF(Object.assign({}, f, { buscarAlguien: e.target.value })); }} />
-          </V2.Campo>
-          <V2.Campo etiqueta="Deudor">
-            <input placeholder="Nombre del titular" value={f.deudor} onChange={function (e) { setF(Object.assign({}, f, { deudor: e.target.value })); }} />
-          </V2.Campo>
+          <input id="buscar-deudor" placeholder="Nombre, DNI, teléfono o ID de llamada" value={f.deudor}
+            onChange={function (e) { setF(Object.assign({}, f, { deudor: e.target.value })); }}
+            onKeyDown={function (e) { if (e.key === "Enter" && !errDias && !errDeudor && !props.buscando) props.onBuscar(); }}
+            style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box" })} />
+          {!errDeudor && resumenDeudor.length > 0 && <span className="v2-sub">Se busca por: {resumenDeudor.join(" · ")}</span>}
+          {!resumenDeudor.length && <span className="v2-sub">Uno o varios, separados por espacio o coma. Ej.: “garcia maria” o “20123456 1144556677”.</span>}
           {errDeudor && <V2.Aviso tipo="error">{errDeudor}</V2.Aviso>}
           <input ref={fileRef} type="file" accept=".xlsx,.xls,.txt,.csv" style={{ display: "none" }}
             onChange={function (e) { var f2 = e.target.files && e.target.files[0]; if (f2) props.onCargarArchivo(f2); if (fileRef.current) fileRef.current.value = ""; }} />
@@ -245,8 +262,7 @@
     f.crms.forEach(function (id) { var ct = props.carterasIndex[id]; chips.push({ k: "crm:" + id, label: "Cartera", val: ct ? ct.nombre : id }); });
     f.tipifs.forEach(function (t) { chips.push({ k: "tipif:" + t, label: "Tipificación", val: t }); });
     (f.gestores || []).forEach(function (g) { chips.push({ k: "gestor:" + g, label: "Gestor", val: V2.nombreOperador(props.mapaOps, g) }); });
-    if (f.buscarAlguien) chips.push({ k: "buscarAlguien", label: "Buscar", val: f.buscarAlguien });
-    if (f.deudor) chips.push({ k: "deudor", label: "Deudor", val: f.deudor });
+    if (String(f.deudor || "").trim()) chips.push({ k: "deudor", label: "Deudor", val: f.deudor.trim() });
     var nums = parseNumerosMasivo(props.numerosTexto);
     if (nums.length) chips.push({ k: "numeros", label: "Masivo", val: nums.length + " número(s)" });
     return <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", margin: "2px 0 10px" }}>
@@ -793,13 +809,14 @@
     var carterasIndex = {}; carterasDisponibles(catalogoClientes, []).forEach(function (c) { carterasIndex[c.crm] = c; });
 
     var armarBody = function (pagina) {
-      var numerosFinal = parseNumerosMasivo((numerosTexto || "") + " " + (filtros.buscarAlguien || ""));
+      var sepD = separarDeudor(filtros.deudor);
+      var numerosFinal = parseNumerosMasivo((numerosTexto || "") + " " + sepD.numeros.join(" "));
       return {
         clientes: filtros.clientes, crms: filtros.crms,
         desde: filtros.desde, hasta: filtros.hasta,
         tipifs: filtros.tipifs.length ? filtros.tipifs : undefined,
         gestores: (filtros.gestores || []).length ? filtros.gestores : undefined,
-        deudor: filtros.deudor.trim() || undefined,
+        deudor: sepD.nombre || undefined,
         numeros: numerosFinal.length ? numerosFinal : undefined,
         pagina: pagina || 1, porPagina: POR_PAGINA
       };
@@ -824,7 +841,6 @@
       else if (k.indexOf("crm:") === 0) { var id = parseInt(k.slice(4), 10); setFiltros(Object.assign({}, filtros, { crms: filtros.crms.filter(function (x) { return x !== id; }) })); }
       else if (k.indexOf("gestor:") === 0) { var gid = k.slice(7); setFiltros(Object.assign({}, filtros, { gestores: (filtros.gestores || []).filter(function (x) { return x !== gid; }) })); }
       else if (k.indexOf("tipif:") === 0) { var t = k.slice(6); setFiltros(Object.assign({}, filtros, { tipifs: filtros.tipifs.filter(function (x) { return x !== t; }) })); }
-      else if (k === "buscarAlguien") setFiltros(Object.assign({}, filtros, { buscarAlguien: "" }));
       else if (k === "deudor") setFiltros(Object.assign({}, filtros, { deudor: "" }));
       else if (k === "numeros") { setNumerosTexto(""); setMsgCarga(""); }
     };
