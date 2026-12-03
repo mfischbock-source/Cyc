@@ -4,7 +4,7 @@
 // Reglas de sintaxis (Babel 7.24.7 en el navegador): var + function(){}, SIN ?. ni ??
 // ═══════════════════════════════════════════════════════════════════════════════════════
 
-var LOGO_URL = "https://dasaargentina.com/wp-content/uploads/2022/06/Logo-Dasa.png";
+var LOGO_URL = "img/logo-dasa.png";   // logo nuevo (03/12/2026), alojado en el server (antes se pedía a dasaargentina.com)
 var APP_ANTERIOR = "/anterior/";
 var LS_PANTALLA = "v2_pantalla_activa";
 
@@ -265,7 +265,9 @@ function Shell(props) {
     <div className="v2-overlay" onClick={function () { setMenuAbierto(false); }}></div>
     <nav className="v2-nav">
       <div className="v2-nav-logo">
-        <img src={LOGO_URL} alt="DASA" style={{ height: 22, filter: "brightness(0) invert(1)" }} />
+        <span style={{ display: "inline-block", background: "#fff", borderRadius: 8, padding: "5px 10px 3px" }}>
+          <img src={LOGO_URL} alt="DASA" style={{ height: 26, display: "block" }} />
+        </span>
       </div>
       {GRUPOS.map(function (grupo) {
         var items = itemsPorGrupo(grupo);
@@ -292,7 +294,6 @@ function Shell(props) {
           <div className="v2-nav-usuario-email">{(usuario && usuario.email) || ""}</div>
           <div className="v2-nav-usuario-email">{(usuario && V2.ROLES[usuario.role] && V2.ROLES[usuario.role].etiqueta) || ""}</div>
         </div>
-        <a href={APP_ANTERIOR}>Versión anterior ↗</a>
         <button type="button" onClick={cerrarSesion}>Cerrar sesión</button>
       </div>
     </nav>
