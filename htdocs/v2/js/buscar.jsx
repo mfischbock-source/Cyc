@@ -5,7 +5,7 @@
   var LS_METODO = "dasa_v2_buscar_metodo";
   var LS_PROMPT_MEDIDA = "dasa_v2_buscar_prompt_medida";
   // Opciones especiales del selector de método (no son docs de metodos_analisis).
-  var MODO_CLIENTE = "__cliente";   // prompt de parametros_cliente según el cliente de cada llamada
+  var MODO_CLIENTE = "__cliente";   // parámetro predeterminado del cliente de cada llamada (o el id de un parámetro puntual)
   var MODO_MEDIDA = "__medida";     // prompt escrito en el momento
   var POR_PAGINA = 100;
   var NOTA_LABEL = { 1: "Deficiente", 2: "Regular", 3: "Bueno" };
@@ -433,6 +433,7 @@
     return <div className="v2-acciones" role="region" aria-label="Acciones sobre las tildadas">
       <span className="v2-cuenta">{n} tildada{n === 1 ? "" : "s"}</span>
       {V2.puede("analizar") && n > 0 && <V2.Boton disabled={props.colaActiva} onClick={props.onPedirAnalizar}>Analizar {n}…</V2.Boton>}
+      {n > 0 && V2.puede("descargar") && V2.ModalListado && <V2.Boton tipo="secundario" onClick={props.onListado} title="Carpeta en Google Drive con las grabaciones + Google Sheet con el listado (o un .zip)">Listado de auditoría ({props.analizadasSel})…</V2.Boton>}
       {n > 0 && <V2.Boton tipo="secundario" onClick={props.onDescargar}>Descargar grabaciones ({n})</V2.Boton>}
       {n > 0 && <V2.Boton tipo="secundario" onClick={props.onDestildar}>Destildar</V2.Boton>}
       {props.colaActiva && <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,.75)" }}>
@@ -442,53 +443,66 @@
     </div>;
   }
 
-  // ── Elegir el tipo de análisis (una llamada o varias tildadas) ─────────────────────────
-  function ModalElegirAnalisis(props) { // {filas, params, modo, setModo, promptMedida, setPromptMedida, onConfirmar, onCerrar}
+  // ── Elegir el parámetro de análisis (una llamada o varias tildadas) ────────────────────
+  // eleccion: MODO_CLIENTE (predeterminado de cada cliente) | id de un parámetro | MODO_MEDIDA.
+  function ModalElegirAnalisis(props) { // {filas, parametros, eleccion, setEleccion, promptMedida, setPromptMedida, resolver, onConfirmar, onCerrar}
     var filas = props.filas || [];
     var n = filas.length;
-    var estMin = Math.max(1, Math.round(n * 30 / 60));
+    var lista = props.parametros || [];
     var porCliente = {};
     filas.forEach(function (f) { var c = f.cliente || "Sin cliente"; porCliente[c] = (porCliente[c] || 0) + 1; });
     var clientes = Object.keys(porCliente).sort();
-    var tieneParam = function (c) { var p = props.params[c]; return !!(p && String(p.prompt || "").trim()); };
-    var analizablesCliente = filas.filter(function (f) { return tieneParam(f.cliente); }).length;
-    var esCliente = props.modo === MODO_CLIENTE;
-    var listo = esCliente ? analizablesCliente > 0 : !!props.promptMedida.trim();
-    var cantidad = esCliente ? analizablesCliente : n;
-    var opcion = function (valor, titulo, texto) {
-      var on = props.modo === valor;
-      return <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px", border: "1px solid " + (on ? V2.C.green : V2.C.border), background: on ? V2.C.pale : V2.C.white, borderRadius: 8, cursor: "pointer" }}>
-        <input type="radio" name="tipo-analisis" checked={on} onChange={function () { props.setModo(valor); }} style={{ marginTop: 3, accentColor: V2.C.green }} />
-        <span><b style={{ fontSize: 14 }}>{titulo}</b><span className="v2-sub" style={{ display: "block" }}>{texto}</span></span>
-      </label>;
-    };
-    return <V2.Modal titulo={n === 1 ? "Analizar llamada" : ("Analizar " + n + " llamadas")} onCerrar={props.onCerrar} ancho={620}>
+    var analizables = filas.filter(function (f) { var m = props.resolver(f, props.eleccion); return m && m.id; }).length;
+    var estMin = Math.max(1, Math.round(analizables * 30 / 60));
+    var dasa = lista.filter(function (p) { return p.tipo === "dasa"; });
+    var deCliente = lista.filter(function (p) { return p.tipo === "cliente"; });
+    var clientesConParam = []; deCliente.forEach(function (p) { if (clientesConParam.indexOf(p.cliente) < 0) clientesConParam.push(p.cliente); });
+    var elegido = lista.filter(function (p) { return p.id === props.eleccion; })[0];
+    var predeterminadoTexto = n === 1 ? ("Predeterminado de " + (filas[0].cliente || "su cliente")) : "Predeterminado de cada cliente";
+    var desc = function (p) { var t = p.temas ? V2.temasValidos(p.temas) : []; return t.length ? (t.length + " temas: " + t.map(function (x) { return x.tema; }).join(" · ")) : "Solo texto (sin tabla de temas)"; };
+
+    return <V2.Modal titulo={n === 1 ? "Analizar llamada" : ("Analizar " + n + " llamadas")} onCerrar={props.onCerrar} ancho={640}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div className="v2-sub">Elegí con qué prompt se analiza{n === 1 ? " la llamada" : "n las llamadas"}.</div>
-        {opcion(MODO_CLIENTE, "Parámetro de análisis por cliente", "Cada llamada se revisa con la tabla de temas y el contexto de su cliente, y se califica según el % de temas cumplidos.")}
-        {esCliente && <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, padding: "0 4px" }}>
+        <label htmlFor="buscar-parametro" style={{ fontWeight: 700, fontSize: 13 }}>Parámetro de análisis</label>
+        <select id="buscar-parametro" value={props.eleccion} onChange={function (e) { props.setEleccion(e.target.value); }} style={Object.assign({}, V2.estiloInput, { fontSize: 14, padding: "8px 10px" })}>
+          <option value={MODO_CLIENTE}>{predeterminadoTexto}</option>
+          {dasa.length > 0 && <optgroup label="Definidos por DASA">
+            {dasa.map(function (p) { return <option key={p.id} value={p.id}>{p.nombre}</option>; })}
+          </optgroup>}
+          {clientesConParam.map(function (c) {
+            return <optgroup key={c} label={"De " + c}>
+              {deCliente.filter(function (p) { return p.cliente === c; }).map(function (p) { return <option key={p.id} value={p.id}>{p.nombre}{p.predeterminado ? " (predeterminado)" : ""}</option>; })}
+            </optgroup>;
+          })}
+          <option value={MODO_MEDIDA}>A medida: escribir qué revisar ahora</option>
+        </select>
+
+        {props.eleccion === MODO_CLIENTE && <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, background: V2.C.bg, borderRadius: 8, padding: "8px 10px" }}>
           {clientes.map(function (c) {
-            var ok = tieneParam(c);
-            return <div key={c} style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-              <span>{c} <span className="v2-sub" style={{ display: "inline" }}>({porCliente[c]})</span></span>
-              {ok ? <V2.Chip color={V2.C.ok}>Con parámetro</V2.Chip> : <V2.Chip color={V2.C.warn}>Sin parámetro: no se analiza</V2.Chip>}
+            var p = V2.parametroPredeterminado(lista, c);
+            return <div key={c} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <span>{c}{n > 1 ? <span className="v2-sub" style={{ display: "inline" }}> ({porCliente[c]})</span> : null}</span>
+              {p ? <span title={desc(p)}><V2.Chip color={V2.C.ok}>{p.nombre}</V2.Chip></span> : <V2.Chip color={V2.C.warn}>Sin parámetro: elegí otro o no se analiza</V2.Chip>}
             </div>;
           })}
-          {clientes.some(function (c) { return !tieneParam(c); }) && <div className="v2-sub" style={{ marginTop: 2 }}>
-            {V2.puede("metodos") ? <span>Podés definirlo en <a style={{ cursor: "pointer" }} onClick={function () { props.onCerrar(); V2.irA("parametros"); }}>Configuración → Parámetros de análisis por cliente</a>.</span> : "Pedile a un administrador que lo defina."}
+          {clientes.some(function (c) { return !V2.parametroPredeterminado(lista, c); }) && V2.puede("metodos") && <div className="v2-sub" style={{ marginTop: 2 }}>
+            Podés crearlo en <a style={{ cursor: "pointer" }} onClick={function () { props.onCerrar(); V2.irA("parametros"); }}>Configuración → Parámetros de Análisis</a>.
           </div>}
         </div>}
-        {opcion(MODO_MEDIDA, "Análisis a medida", "Escribís ahora qué revisar; se usa para todas las llamadas elegidas y se califica igual, por % cumplido.")}
-        {!esCliente && <div>
-          <textarea id="buscar-prompt-medida" aria-label="Prompt del análisis a medida" value={props.promptMedida} onChange={function (e) { props.setPromptMedida(e.target.value); }} rows={6} autoFocus
-            placeholder={"Ejemplo: Evaluá si el gestor ofreció el plan de 6 cuotas sin interés (peso 50) y si confirmó el mail del titular (peso 50)."}
-            style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
-          <div className="v2-sub">El texto queda guardado en este navegador para la próxima vez.</div>
+        {elegido && <div className="v2-sub" style={{ background: V2.C.bg, borderRadius: 8, padding: "8px 10px", lineHeight: 1.5 }}>
+          <b>{V2.etiquetaParametro(elegido)}</b> · {desc(elegido)}. Se usa para {n === 1 ? "esta llamada" : ("las " + n + " llamadas")}, sin importar el cliente.
         </div>}
+        {props.eleccion === MODO_MEDIDA && <div>
+          <textarea id="buscar-prompt-medida" aria-label="Qué revisar en el análisis a medida" value={props.promptMedida} onChange={function (e) { props.setPromptMedida(e.target.value); }} rows={6} autoFocus
+            placeholder={"Ejemplo: Revisá si el gestor ofreció el plan de 6 cuotas sin interés y si confirmó el mail del titular."}
+            style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
+          <div className="v2-sub">La IA lo separa en temas, marca cumple / no cumple y se califica igual. El texto queda guardado en este navegador.</div>
+        </div>}
+
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid " + V2.C.border, paddingTop: 12, marginTop: 2 }}>
-          <V2.Boton disabled={!listo} onClick={props.onConfirmar}>Analizar {cantidad === 1 ? "1 llamada" : (cantidad + " llamadas")}</V2.Boton>
+          <V2.Boton disabled={!analizables} onClick={props.onConfirmar}>Analizar y calificar {analizables === 1 ? "1 llamada" : (analizables + " llamadas")}</V2.Boton>
           <V2.Boton tipo="secundario" onClick={props.onCerrar}>Cancelar</V2.Boton>
-          <span className="v2-sub" style={{ marginLeft: "auto" }}>≈ {estMin} min · usa crédito de OpenAI y Anthropic · si ya se hizo el mismo análisis, no se repite</span>
+          <span className="v2-sub" style={{ marginLeft: "auto" }}>{analizables < n ? ((n - analizables) + " sin parámetro no se analizan · ") : ""}≈ {estMin} min · si ya se hizo el mismo análisis, no se repite</span>
         </div>
       </div>
     </V2.Modal>;
@@ -673,7 +687,7 @@
         <audio controls preload="none" src={V2.urlAudio(r.grabacion)} style={{ width: "100%" }} />
       </div>}
       {r.promptUsado && <details>
-        <summary style={{ cursor: "pointer", fontWeight: 700, color: V2.C.info, fontSize: 13 }}>Ver prompt usado ({r.modo === "medida" ? "a medida" : "parámetro del cliente"})</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 700, color: V2.C.info, fontSize: 13 }}>Ver prompt usado ({r.modo === "medida" ? "a medida" : "parámetro de análisis"})</summary>
         <div style={{ fontSize: 12, lineHeight: 1.6, marginTop: 6, background: V2.C.bg, borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-wrap", maxHeight: 220, overflowY: "auto" }}>{r.promptUsado}</div>
       </details>}
       {r.transcripcion && <details>
@@ -709,12 +723,12 @@
     var stExp = useState(""); var filaExpandida = stExp[0], setFilaExpandida = stExp[1];
 
     // Tipo de análisis que se elige al tocar "Analizar": por cliente o a medida (se recuerda el último).
-    var stModo = useState(function () { var v = ""; try { v = localStorage.getItem(LS_METODO) || ""; } catch (e) {} return v === MODO_MEDIDA ? MODO_MEDIDA : MODO_CLIENTE; });
+    var par = V2.useParametros();
+    var stModo = useState(function () { var v = ""; try { v = localStorage.getItem(LS_METODO) || ""; } catch (e) {} return v || MODO_CLIENTE; });
     var modoAnalisis = stModo[0], setModoRaw = stModo[1];
     var setModoAnalisis = function (m) { setModoRaw(m); try { localStorage.setItem(LS_METODO, m); } catch (e) {} };
     var stElegir = useState(null); var elegir = stElegir[0], setElegir = stElegir[1];   // filas para las que se está eligiendo el tipo de análisis
     var stOrden = useState({ col: "inicio", dir: "desc" }); var orden = stOrden[0], setOrden = stOrden[1];
-    var stParams = useState({}); var paramsCliente = stParams[0], setParamsCliente = stParams[1];   // cliente -> {prompt,…}
     var stPM = useState(function () { try { return localStorage.getItem(LS_PROMPT_MEDIDA) || ""; } catch (e) { return ""; } });
     var promptMedida = stPM[0], setPromptMedidaRaw = stPM[1];
     var setPromptMedida = function (t) { setPromptMedidaRaw(t); try { localStorage.setItem(LS_PROMPT_MEDIDA, t); } catch (e) {} };
@@ -738,12 +752,6 @@
         .catch(function (e) { setErrBusq("No se pudo cargar el catálogo de clientes: " + ((e && e.message) || e)); });
     }, []);
 
-    // Parámetros de análisis por cliente (colección chica: un doc por cliente).
-    useEffect(function () {
-      return V2.db.collection(V2.config.col.parametros).onSnapshot(
-        function (sn) { var m = {}; sn.docs.forEach(function (d) { var x = d.data() || {}; if (x.cliente) m[x.cliente] = x; }); setParamsCliente(m); },
-        function (e) { setParamsCliente({}); setErrBusq("No se pudieron cargar los parámetros por cliente: " + ((e && e.message) || e)); });
-    }, []);
 
     // Tipificaciones del catálogo, según cliente(s)/cartera(s)/fechas elegidos.
     useEffect(function () {
@@ -838,11 +846,15 @@
     // Qué prompt corresponde a cada llamada según el tipo de análisis elegido. Devuelve
     // {id, titulo, prompt, cliente, modo} o {falta, ayuda} si no se puede analizar.
     var resolverMetodo = function (fila, modo) {
+      var p = null;
       if (modo === MODO_CLIENTE) {
-        var p = paramsCliente[fila.cliente];
-        if (!p || !String(p.prompt || "").trim()) return { falta: "Sin parámetro para " + (fila.cliente || "este cliente"), ayuda: "Definilo en Configuración → Parámetros de análisis por cliente." };
-        return { id: "param-" + V2.slugCliente(fila.cliente), titulo: "Parámetro " + fila.cliente, prompt: p.prompt, cliente: fila.cliente, modo: "cliente" };
+        p = V2.parametroPredeterminado(par.lista, fila.cliente);
+        if (!p) return { falta: "Sin parámetro para " + (fila.cliente || "este cliente"), ayuda: "Crealo en Configuración → Parámetros de Análisis o elegí otro." };
+      } else if (modo !== MODO_MEDIDA) {
+        p = par.lista.filter(function (x) { return x.id === modo; })[0];
+        if (!p || !String(p.prompt || "").trim()) return { falta: "El parámetro elegido ya no existe" };
       }
+      if (p) return { id: "param-" + p.id, titulo: p.nombre, prompt: p.prompt, cliente: fila.cliente, modo: "parametro", parametroId: p.id };
       if (modo === MODO_MEDIDA) {
         if (!promptMedida.trim()) return { falta: "Falta el prompt a medida" };
         var pm = promptMedida.trim() + "\n\nSepará lo pedido en temas concretos y devolvé un criterio por tema (peso 1 salvo que se indique otro), con puntaje 100 si el gestor lo cumple y 0 si no lo cumple. En 'comentario' justificá citando lo que se dijo en la llamada.";
@@ -887,7 +899,8 @@
         calificacion: (typeof score === "number" && analisisObj.es_valida !== false) ? nombreNivel(score) : "", cumplimiento: score,
         analizadoPor: (V2.usuario && (V2.usuario.nombre || V2.usuario.email)) || "", analizadoEn: new Date().toISOString()
       };
-      if (metodo.modo === "cliente" || metodo.modo === "medida") { doc.modo = metodo.modo; doc.promptUsado = metodo.prompt; }
+      if (metodo.modo) { doc.modo = metodo.modo; doc.promptUsado = metodo.prompt; }
+      if (metodo.parametroId) doc.parametroId = metodo.parametroId;
       var id = V2.idResultado(fila.grabacion, metodo.id);
       return V2.db.collection(V2.config.col.resultados).doc(id).set(doc).then(function () {
         setResultadosMap(function (prev) { var n = Object.assign({}, prev); n[id] = doc; return n; });
@@ -954,12 +967,33 @@
       var filasSel = (resultado && resultado.filas || []).filter(function (f) { return seleccion[f.grabacion] && !f.sinGrabacion && !faltanteRef.current[f.grabacion]; });
       if (filasSel.length) setElegir(filasSel);
     };
+    // Elección vigente: si el parámetro recordado ya no existe, vuelve al predeterminado de cada cliente.
+    var eleccionEfectiva = (modoAnalisis === MODO_CLIENTE || modoAnalisis === MODO_MEDIDA || par.lista.some(function (x) { return x.id === modoAnalisis; })) ? modoAnalisis : MODO_CLIENTE;
     var onConfirmarElegir = function () {
-      var filasA = elegir || [], modo = modoAnalisis;
+      var filasA = elegir || [], modo = eleccionEfectiva;
       setElegir(null);
       ejecutarCola(filasA, function (f) { return resolverMetodo(f, modo); });
     };
     var onCancelarCola = function () { pausaRef.current = true; };
+    // Listado de auditoría: las tildadas con su último análisis.
+    var stListado = useState(null); var listado = stListado[0], setListado = stListado[1];
+    var itemsListado = function () {
+      var items = [], sin = 0;
+      (resultado && resultado.filas || []).forEach(function (f) {
+        if (!seleccion[f.grabacion] || f.sinGrabacion) return;
+        var r = resultadosDe(resultadosMap, f.grabacion)[0];
+        if (r) items.push({ r: r, f: f }); else sin++;
+      });
+      return { items: items, sinAnalisis: sin };
+    };
+    var onListado = function () { setListado(itemsListado()); };
+    var onTildarAnalizadas = function () {
+      setSeleccion(function (prev) {
+        var n = Object.assign({}, prev);
+        (resultado && resultado.filas || []).forEach(function (f) { if (!f.sinGrabacion && resultadosDe(resultadosMap, f.grabacion).length) n[f.grabacion] = true; });
+        return n;
+      });
+    };
     var onAbrirModal = function (r, f, lista) { setModal({ resultado: r, fila: f, lista: lista || null }); };
 
     var onDescargar = function () {
@@ -1008,7 +1042,7 @@
 
           {resultado && <IndicadoresBusqueda total={resultado.total} filas={filas} resultadosMap={resultadosMap} />}
 
-          <BarraAcciones seleccionCount={seleccionCount} onPedirAnalizar={onPedirAnalizar}
+          <BarraAcciones seleccionCount={seleccionCount} onPedirAnalizar={onPedirAnalizar} onListado={onListado} analizadasSel={itemsListado().items.length}
             colaActiva={!!progreso} progreso={progreso || { hechas: 0, total: 0 }} onCancelarCola={onCancelarCola}
             onDescargar={onDescargar} onDestildar={onDestildar} />
 
@@ -1021,6 +1055,10 @@
               Sin resultados para: {Object.keys(resultado.explicaciones).map(function (n) { return n + " (" + resultado.explicaciones[n] + ")"; }).join(" · ")}
             </V2.Aviso>}
 
+            <div className="v2-sub" style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "0 2px 6px" }}>
+              <a style={{ cursor: "pointer" }} onClick={onTildarAnalizadas}>Tildar las analizadas de esta página</a>
+              <span>Ordená tocando el título de una columna (por ejemplo, Análisis).</span>
+            </div>
             <TablaResultados filas={ordenarFilas(filas, orden, { mapaOps: mapaOps, resultadosMap: resultadosMap })} orden={orden} onOrden={setOrden}
               mapaOps={mapaOps} seleccion={seleccion} onToggleSel={onToggleSel} onToggleTodasPagina={onToggleTodasPagina}
               filaExpandida={filaExpandida} onTogglePlay={onTogglePlay} resultadosMap={resultadosMap}
@@ -1045,7 +1083,10 @@
       </div>
 
       {modal && <ModalScore resultado={modal.resultado} fila={modal.fila} lista={modal.lista} onElegir={function (r) { setModal(Object.assign({}, modal, { resultado: r })); }} mapaOps={mapaOps} onCerrar={function () { setModal(null); }} />}
-      {elegir && <ModalElegirAnalisis filas={elegir} params={paramsCliente} modo={modoAnalisis} setModo={setModoAnalisis}
+      {listado && V2.ModalListado && <V2.ModalListado items={listado.items} sinAnalisis={listado.sinAnalisis} mapaOps={mapaOps} onCerrar={function () { setListado(null); }} />}
+      {elegir && <ModalElegirAnalisis filas={elegir} parametros={par.lista} resolver={resolverMetodo}
+        eleccion={eleccionEfectiva}
+        setEleccion={setModoAnalisis}
         promptMedida={promptMedida} setPromptMedida={setPromptMedida} onConfirmar={onConfirmarElegir} onCerrar={function () { setElegir(null); }} />}
     </div>;
   }

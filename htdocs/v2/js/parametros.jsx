@@ -1,9 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════
-// PANTALLA "Parámetros de análisis por cliente" (Configuración). 11/2026.
-// Por cliente: tabla de temas a revisar + contexto; con eso se arma el prompt que usa
-// "Buscar y analizar" al elegir "Parámetro de análisis por cliente".
-// Firestore: V2.config.col.parametros ("parametros_cliente"), id = V2.slugCliente(cliente):
-//   {cliente, temas:[{tema, detalle, peso}], contexto, prompt (armado con V2.armarPromptCliente), actualizadoPor, actualizadoEn}
+// PANTALLA "Parámetros de Análisis" (Configuración). 11-12/2026.
+// Listado de todos los parámetros + crear / editar / eliminar. Cada parámetro es:
+//   · de un CLIENTE (se elige el cliente; uno por cliente queda como predeterminado), o
+//   · de DASA (general, sirve para cualquier cliente).
+// Contenido: tabla de temas a revisar {tema, detalle, peso} + contexto libre. Con eso
+// V2.armarPromptCliente arma el prompt guardado (la IA marca cumple / no cumple por tema).
+// Firestore: V2.config.col.parametros ("parametros_cliente"); modelo en V2.normalizarParametro.
 // Sintaxis: var + function(){}, SIN ?. ni ??  (Babel 7.24.7 en el navegador).
 // ═══════════════════════════════════════════════════════════════════════════════════════
 (function () {
@@ -31,35 +33,40 @@
   ];
   function temaVacio() { return { tema: "", detalle: "", peso: 1 }; }
   function copiaTemas(t) { return (t || []).map(function (x) { return { tema: x.tema || "", detalle: x.detalle || "", peso: parseInt(x.peso, 10) > 0 ? parseInt(x.peso, 10) : 1 }; }); }
-  // Docs viejos (solo prompt): el prompt pasa a ser el contexto y la tabla arranca vacía.
-  function inicialDe(doc) {
-    var d = doc || {};
-    var temas = Array.isArray(d.temas) ? copiaTemas(d.temas) : [];
-    var contexto = typeof d.contexto === "string" ? d.contexto : (d.temas ? "" : (d.prompt || ""));
-    return { temas: temas, contexto: contexto };
+
+  // Estado inicial del editor. Docs viejos (solo prompt): el prompt pasa al contexto y la tabla arranca vacía.
+  function inicialDe(p) {
+    if (!p) return { tipo: "cliente", cliente: "", nombre: "", predeterminado: true, temas: [], contexto: "" };
+    var temas = p.temas ? copiaTemas(p.temas) : [];
+    var contexto = p.contexto !== null ? p.contexto : (p.temas ? "" : (p.prompt || ""));
+    return { tipo: p.tipo, cliente: p.cliente, nombre: p.nombre, predeterminado: p.predeterminado, temas: temas, contexto: contexto };
   }
 
-  // ── Editor del parámetro de un cliente: tabla de temas + contexto ─────────────────────
-  function EditorParametro(props) { // {cliente, doc, metodos}
-    var ini = inicialDe(props.doc);
+  // ── Editor (crear o editar un parámetro) ───────────────────────────────────────────────
+  function EditorParametro(props) { // {parametro|null, lista, clientes, metodos, onVolver}
+    var p = props.parametro;
+    var ini = inicialDe(p);
+    var stTipo = useState(ini.tipo); var tipo = stTipo[0], setTipo = stTipo[1];
+    var stCli = useState(ini.cliente); var cliente = stCli[0], setCliente = stCli[1];
+    var stNom = useState(ini.nombre); var nombre = stNom[0], setNombre = stNom[1];
+    var stPred = useState(ini.predeterminado); var predet = stPred[0], setPredet = stPred[1];
     var stT = useState(ini.temas.length ? ini.temas : [temaVacio()]); var temas = stT[0], setTemas = stT[1];
     var stC = useState(ini.contexto); var contexto = stC[0], setContexto = stC[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var stM = useState(null); var msg = stM[0], setMsg = stM[1];
-    var base = props.doc || {};
 
     var validos = V2.temasValidos(temas);
-    var firma = function (ts, c) { return JSON.stringify([copiaTemas(V2.temasValidos(ts)), String(c || "").trim()]); };
-    var cambiado = firma(temas, contexto) !== firma(ini.temas, ini.contexto);
     var pesoTotal = validos.reduce(function (a, t) { return a + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 1); }, 0);
-    var promptFinal = V2.armarPromptCliente(props.cliente, temas, contexto);
+    var nombreFinal = nombre.trim() || (tipo === "dasa" ? "Parámetro DASA" : ("Parámetro " + cliente));
+    var promptFinal = V2.armarPromptCliente(tipo === "dasa" ? "" : cliente, temas, contexto);
+    // Otros parámetros del mismo cliente (para avisar qué pasa con el predeterminado)
+    var hermanos = (props.lista || []).filter(function (x) { return x.tipo === "cliente" && x.cliente === cliente && (!p || x.id !== p.id); });
+    var predActual = hermanos.filter(function (x) { return x.predeterminado; })[0];
 
     var cambiarTema = function (i, patch) { setMsg(null); setTemas(temas.map(function (t, k) { return k === i ? Object.assign({}, t, patch) : t; })); };
     var quitarTema = function (i) { setMsg(null); var n = temas.filter(function (t, k) { return k !== i; }); setTemas(n.length ? n : [temaVacio()]); };
     var moverTema = function (i, d) { var j = i + d; if (j < 0 || j >= temas.length) return; var n = temas.slice(); var x = n[i]; n[i] = n[j]; n[j] = x; setTemas(n); };
 
-    var metodosCliente = props.metodos.filter(function (m) { return m.cliente === props.cliente; });
-    var otrosMetodos = props.metodos.filter(function (m) { return m.cliente !== props.cliente; });
     var cargarDeMetodo = function (id) {
       var m = props.metodos.filter(function (x) { return x.id === id; })[0];
       if (!m) return;
@@ -68,97 +75,137 @@
     };
 
     var guardar = function () {
+      if (tipo === "cliente" && !cliente) { setMsg({ tipo: "error", texto: "Elegí el cliente." }); return; }
       if (!validos.length) { setMsg({ tipo: "error", texto: "Cargá al menos un tema para revisar en la llamada." }); return; }
+      var dup = (props.lista || []).some(function (x) { return (!p || x.id !== p.id) && x.nombre.trim().toLowerCase() === nombreFinal.toLowerCase() && x.tipo === tipo && x.cliente === (tipo === "dasa" ? "" : cliente); });
+      if (dup) { setMsg({ tipo: "error", texto: "Ya hay un parámetro “" + nombreFinal + "” " + (tipo === "dasa" ? "de DASA" : ("para " + cliente)) + ". Usá otro nombre." }); return; }
       setGuardando(true); setMsg(null);
-      var datos = { cliente: props.cliente, temas: copiaTemas(validos), contexto: String(contexto || "").trim(), prompt: promptFinal,
-        actualizadoPor: usuarioActual(), actualizadoEn: new Date().toISOString() };
-      V2.db.collection(V2.config.col.parametros).doc(V2.slugCliente(props.cliente)).set(datos, { merge: true })
-        .then(function () { setGuardando(false); setMsg({ tipo: "ok", texto: "Guardado. Las llamadas de " + props.cliente + " se analizan revisando estos " + validos.length + " temas." }); })
+      var esPred = tipo === "cliente" && (predet || !hermanos.length);
+      var datos = { nombre: nombreFinal, tipo: tipo, cliente: tipo === "dasa" ? "" : cliente, predeterminado: esPred,
+        temas: copiaTemas(validos), contexto: String(contexto || "").trim(), prompt: promptFinal, actualizadoPor: usuarioActual(), actualizadoEn: new Date().toISOString() };
+      var col = V2.db.collection(V2.config.col.parametros);
+      var ref = p ? col.doc(p.id) : col.doc();
+      var batch = V2.db.batch();
+      batch.set(ref, datos);
+      // Un solo predeterminado por cliente: se desmarcan los demás.
+      if (esPred) hermanos.filter(function (x) { return x.predeterminado; }).forEach(function (x) { batch.update(col.doc(x.id), { predeterminado: false }); });
+      batch.commit()
+        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " temas)." }); })
         .catch(function (e) { setGuardando(false); setMsg({ tipo: "error", texto: "No se pudo guardar: " + ((e && e.message) || e) }); });
     };
 
     var celda = { padding: "6px 6px", verticalAlign: "top" };
     var input = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", font: "inherit", fontSize: 13 });
+    var opcionTipo = function (valor, titulo, texto) {
+      var on = tipo === valor;
+      return <label style={{ flex: "1 1 220px", display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px", border: "1px solid " + (on ? V2.C.green : V2.C.border), background: on ? V2.C.pale : V2.C.white, borderRadius: 8, cursor: p ? "default" : "pointer", opacity: p && !on ? 0.5 : 1 }}>
+        <input type="radio" name="param-tipo" checked={on} disabled={!!p} onChange={function () { setTipo(valor); setMsg(null); }} style={{ marginTop: 3, accentColor: V2.C.green }} />
+        <span><b style={{ fontSize: 14 }}>{titulo}</b><span className="v2-sub" style={{ display: "block" }}>{texto}</span></span>
+      </label>;
+    };
 
-    return <V2.Tarjeta titulo={"Parámetro de análisis · " + props.cliente}>
-      <div className="v2-sub" style={{ marginBottom: 12, lineHeight: 1.5 }}>
-        <b>1. Temas a revisar:</b> lo que la IA tiene que verificar en cada llamada. Cada tema se marca como cumplido o no, y el % de cumplimiento define la calificación
-        (ver <a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a>).
-        <br /><b>2. Contexto:</b> texto libre para que la IA entienda el cliente y afine el criterio.
-      </div>
+    return <div>
+      <div style={{ marginBottom: 12 }}><V2.Boton tipo="link" onClick={function () { props.onVolver(null); }}>← Volver al listado</V2.Boton></div>
+      <V2.Tarjeta titulo={p ? ("Editar · " + V2.etiquetaParametro(p)) : "Nuevo parámetro de análisis"}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          {opcionTipo("cliente", "Definido por cliente", "Se usa por defecto para las llamadas de ese cliente.")}
+          {opcionTipo("dasa", "Definido por DASA", "General: se puede elegir para cualquier llamada.")}
+        </div>
+        {p && <div className="v2-sub" style={{ marginTop: -6, marginBottom: 10 }}>El tipo no se cambia después de creado: para otro tipo, creá un parámetro nuevo.</div>}
 
-      <div className="v2-tabla-caja" style={{ marginBottom: 8 }}>
-        <table className="v2-tabla" style={{ minWidth: 560 }}>
-          <thead><tr>
-            <th style={{ width: 28 }}>#</th>
-            <th style={{ width: "28%" }}>Tema</th>
-            <th>Qué revisar en el audio</th>
-            <th style={{ width: 70 }} title="Cuánto cuenta este tema en el %. Si todos valen igual, dejá 1.">Peso</th>
-            <th style={{ width: 92 }}></th>
-          </tr></thead>
-          <tbody>
-            {temas.map(function (t, i) {
-              return <tr key={i}>
-                <td style={celda} className="v2-num">{i + 1}</td>
-                <td style={celda}><input aria-label={"Tema " + (i + 1)} value={t.tema} placeholder="Ej: Validación de identidad" onChange={function (e) { cambiarTema(i, { tema: e.target.value }); }} style={input} /></td>
-                <td style={celda}><textarea aria-label={"Qué revisar, tema " + (i + 1)} value={t.detalle} rows={2} placeholder="Ej: Confirma DNI o nombre completo del titular antes de hablar de la deuda."
-                  onChange={function (e) { cambiarTema(i, { detalle: e.target.value }); }} style={Object.assign({}, input, { resize: "vertical", lineHeight: 1.4 })} /></td>
-                <td style={celda}><input aria-label={"Peso, tema " + (i + 1)} type="number" min="1" max="100" value={t.peso} onChange={function (e) { cambiarTema(i, { peso: Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)) }); }} style={input} /></td>
-                <td style={Object.assign({}, celda, { whiteSpace: "nowrap" })}>
-                  <V2.Boton tipo="link" chico title="Subir" disabled={i === 0} onClick={function () { moverTema(i, -1); }}>↑</V2.Boton>
-                  <V2.Boton tipo="link" chico title="Bajar" disabled={i === temas.length - 1} onClick={function () { moverTema(i, 1); }}>↓</V2.Boton>
-                  <V2.Boton tipo="link" chico title="Quitar tema" onClick={function () { quitarTema(i); }}>✕</V2.Boton>
-                </td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
-        <V2.Boton tipo="secundario" chico onClick={function () { setTemas(temas.concat([temaVacio()])); }}>+ Agregar tema</V2.Boton>
-        {!validos.length && <V2.Boton tipo="secundario" chico onClick={function () { setTemas(copiaTemas(TEMAS_EJEMPLO)); setMsg({ tipo: "info", texto: "Se cargaron temas de ejemplo. Adaptalos al cliente y tocá Guardar." }); }}>Cargar temas de ejemplo</V2.Boton>}
-        <span className="v2-sub">{validos.length} tema{validos.length === 1 ? "" : "s"}{validos.length ? (" · cada uno vale " + (pesoTotal === validos.length ? "lo mismo" : "según su peso (total " + pesoTotal + ")")) : ""}</span>
-      </div>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 14 }}>
+          {tipo === "cliente" && <div style={{ flex: "1 1 220px" }}>
+            <label htmlFor="param-cliente" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Cliente</label>
+            <select id="param-cliente" value={cliente} onChange={function (e) { setCliente(e.target.value); setMsg(null); }} style={input}>
+              <option value="">Elegir cliente…</option>
+              {props.clientes.map(function (c) { return <option key={c} value={c}>{c}</option>; })}
+            </select>
+          </div>}
+          <div style={{ flex: "2 1 260px" }}>
+            <label htmlFor="param-nombre" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Nombre</label>
+            <input id="param-nombre" value={nombre} onChange={function (e) { setNombre(e.target.value); setMsg(null); }} placeholder={tipo === "dasa" ? "Ej: Calidad general DASA" : ("Ej: Parámetro " + (cliente || "del cliente"))} style={input} />
+          </div>
+        </div>
+        {tipo === "cliente" && cliente && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 14 }}>
+          <input type="checkbox" checked={predet || !hermanos.length} disabled={!hermanos.length} onChange={function (e) { setPredet(e.target.checked); }} style={{ accentColor: V2.C.green }} />
+          <span>Predeterminado para {cliente}{!hermanos.length ? " (es el único)" : (predActual && predet ? (" · reemplaza a “" + predActual.nombre + "”") : "")}</span>
+        </label>}
 
-      <label htmlFor="param-contexto" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Contexto para afinar el análisis</label>
-      {(metodosCliente.length > 0 || otrosMetodos.length > 0) && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6, fontSize: 13 }}>
-        <label htmlFor="param-copiar" className="v2-sub">Copiar de un método anterior:</label>
-        <select id="param-copiar" value="" onChange={function (e) { cargarDeMetodo(e.target.value); }} style={V2.estiloInput}>
-          <option value="">Elegir…</option>
-          {metodosCliente.length > 0 && <optgroup label={"De " + props.cliente}>
-            {metodosCliente.map(function (m) { return <option key={m.id} value={m.id}>{m.titulo}</option>; })}
-          </optgroup>}
-          {otrosMetodos.length > 0 && <optgroup label="Otros">
-            {otrosMetodos.map(function (m) { return <option key={m.id} value={m.id}>{m.titulo}{m.cliente ? (" (" + m.cliente + ")") : ""}</option>; })}
-          </optgroup>}
-        </select>
-      </div>}
-      <textarea id="param-contexto" value={contexto} onChange={function (e) { setContexto(e.target.value); setMsg(null); }} rows={5}
-        placeholder={"Ejemplo: " + props.cliente + " es una cartera de mora temprana. El gestor debe ofrecer primero el pago total y recién después un plan en cuotas. No se considera cierre si el titular dice \"veo\" o \"te aviso\"."}
-        style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
+        <div className="v2-sub" style={{ marginBottom: 10, lineHeight: 1.5 }}>
+          <b>Temas a revisar:</b> lo que la IA verifica en cada llamada. Cada tema se marca como cumplido o no; el % de cumplimiento define la calificación
+          (<a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a>).
+        </div>
+        <div className="v2-tabla-caja" style={{ marginBottom: 8 }}>
+          <table className="v2-tabla" style={{ minWidth: 560 }}>
+            <thead><tr>
+              <th style={{ width: 28 }}>#</th>
+              <th style={{ width: "28%" }}>Tema</th>
+              <th>Qué revisar en el audio</th>
+              <th style={{ width: 70 }} title="Cuánto cuenta este tema en el %. Si todos valen igual, dejá 1.">Peso</th>
+              <th style={{ width: 92 }}></th>
+            </tr></thead>
+            <tbody>
+              {temas.map(function (t, i) {
+                return <tr key={i}>
+                  <td style={celda} className="v2-num">{i + 1}</td>
+                  <td style={celda}><input aria-label={"Tema " + (i + 1)} value={t.tema} placeholder="Ej: Validación de identidad" onChange={function (e) { cambiarTema(i, { tema: e.target.value }); }} style={input} /></td>
+                  <td style={celda}><textarea aria-label={"Qué revisar, tema " + (i + 1)} value={t.detalle} rows={2} placeholder="Ej: Confirma DNI o nombre completo del titular antes de hablar de la deuda."
+                    onChange={function (e) { cambiarTema(i, { detalle: e.target.value }); }} style={Object.assign({}, input, { resize: "vertical", lineHeight: 1.4 })} /></td>
+                  <td style={celda}><input aria-label={"Peso, tema " + (i + 1)} type="number" min="1" max="100" value={t.peso} onChange={function (e) { cambiarTema(i, { peso: Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)) }); }} style={input} /></td>
+                  <td style={Object.assign({}, celda, { whiteSpace: "nowrap" })}>
+                    <V2.Boton tipo="link" chico title="Subir" disabled={i === 0} onClick={function () { moverTema(i, -1); }}>↑</V2.Boton>
+                    <V2.Boton tipo="link" chico title="Bajar" disabled={i === temas.length - 1} onClick={function () { moverTema(i, 1); }}>↓</V2.Boton>
+                    <V2.Boton tipo="link" chico title="Quitar tema" onClick={function () { quitarTema(i); }}>✕</V2.Boton>
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
+          <V2.Boton tipo="secundario" chico onClick={function () { setTemas(temas.concat([temaVacio()])); }}>+ Agregar tema</V2.Boton>
+          {!validos.length && <V2.Boton tipo="secundario" chico onClick={function () { setTemas(copiaTemas(TEMAS_EJEMPLO)); setMsg({ tipo: "info", texto: "Se cargaron temas de ejemplo. Adaptalos y tocá Guardar." }); }}>Cargar temas de ejemplo</V2.Boton>}
+          <span className="v2-sub">{validos.length} tema{validos.length === 1 ? "" : "s"}{validos.length ? (" · cada uno vale " + (pesoTotal === validos.length ? "lo mismo" : "según su peso (total " + pesoTotal + ")")) : ""}</span>
+        </div>
 
-      <details style={{ marginTop: 10 }}>
-        <summary style={{ cursor: "pointer", fontSize: 13, color: V2.C.info, fontWeight: 600 }}>Ver el prompt que recibe la IA</summary>
-        <div style={{ fontSize: 12, lineHeight: 1.55, marginTop: 6, background: V2.C.bg, borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-wrap", maxHeight: 260, overflowY: "auto" }}>{promptFinal}</div>
-      </details>
+        <label htmlFor="param-contexto" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Contexto para afinar el análisis</label>
+        {props.metodos.length > 0 && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6, fontSize: 13 }}>
+          <label htmlFor="param-copiar" className="v2-sub">Copiar de un método anterior:</label>
+          <select id="param-copiar" value="" onChange={function (e) { cargarDeMetodo(e.target.value); }} style={V2.estiloInput}>
+            <option value="">Elegir…</option>
+            {props.metodos.map(function (m) { return <option key={m.id} value={m.id}>{m.titulo}{m.cliente ? (" (" + m.cliente + ")") : ""}</option>; })}
+          </select>
+        </div>}
+        <textarea id="param-contexto" value={contexto} onChange={function (e) { setContexto(e.target.value); setMsg(null); }} rows={5}
+          placeholder={tipo === "dasa" ? "Ejemplo: Criterios de calidad comunes a todas las carteras. No se considera cierre si el titular dice \"veo\" o \"te aviso\"."
+            : ("Ejemplo: " + (cliente || "El cliente") + " es una cartera de mora temprana. El gestor debe ofrecer primero el pago total y recién después un plan en cuotas.")}
+          style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
 
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-        <V2.Boton onClick={guardar} disabled={guardando || !cambiado}>{guardando ? "Guardando…" : "Guardar"}</V2.Boton>
-        {cambiado && !guardando && <V2.Boton tipo="secundario" onClick={function () { setTemas(ini.temas.length ? ini.temas : [temaVacio()]); setContexto(ini.contexto); setMsg(null); }}>Descartar cambios</V2.Boton>}
-        {base.actualizadoEn && <span className="v2-sub" style={{ marginLeft: "auto" }}>Última modificación: {fmtFechaHora(base.actualizadoEn)} · {base.actualizadoPor || "—"}</span>}
-      </div>
-      {base.prompt && !Array.isArray(base.temas) && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este cliente tenía solo un prompt de texto: quedó en el contexto. Cargá los temas en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
-      {msg && <div style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
-    </V2.Tarjeta>;
+        <details style={{ marginTop: 10 }}>
+          <summary style={{ cursor: "pointer", fontSize: 13, color: V2.C.info, fontWeight: 600 }}>Ver el prompt que recibe la IA</summary>
+          <div style={{ fontSize: 12, lineHeight: 1.55, marginTop: 6, background: V2.C.bg, borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-wrap", maxHeight: 260, overflowY: "auto" }}>{promptFinal}</div>
+        </details>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+          <V2.Boton onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : (p ? "Guardar cambios" : "Crear parámetro")}</V2.Boton>
+          <V2.Boton tipo="secundario" onClick={function () { props.onVolver(null); }}>Cancelar</V2.Boton>
+          {p && p.actualizadoEn && <span className="v2-sub" style={{ marginLeft: "auto" }}>Última modificación: {fmtFechaHora(p.actualizadoEn)} · {p.actualizadoPor || "—"}</span>}
+        </div>
+        {p && p.prompt && !p.temas && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este parámetro tenía solo un prompt de texto: quedó en el contexto. Cargá los temas en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
+        {msg && <div style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
+      </V2.Tarjeta>
+    </div>;
   }
 
-  // ── Pantalla ─────────────────────────────────────────────────────────────────────────
+  // ── Listado ────────────────────────────────────────────────────────────────────────────
   function PantallaParametros() {
+    var par = V2.useParametros();
     var stC = useState(null); var clientes = stC[0], setClientes = stC[1];
-    var stD = useState(null); var docs = stD[0], setDocs = stD[1];        // cliente -> doc
     var stMe = useState([]); var metodos = stMe[0], setMetodos = stMe[1];
-    var stS = useState(""); var sel = stS[0], setSel = stS[1];
-    var stE = useState(""); var err = stE[0], setErr = stE[1];
+    var stEd = useState(null); var editando = stEd[0], setEditando = stEd[1];   // null | {parametro|null}
+    var stF = useState(""); var filtro = stF[0], setFiltro = stF[1];             // "" | "dasa" | <cliente>
+    var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];      // id a confirmar
+    var stMsg = useState(null); var msg = stMsg[0], setMsg = stMsg[1];
 
     useEffect(function () {
       V2.api(V2.config.api.catalogo, { accion: "clientes" })
@@ -168,50 +215,89 @@
         .then(function (sn) { setMetodos(sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).filter(function (m) { return m.prompt; })
           .sort(function (a, b) { return String(a.titulo || "").localeCompare(String(b.titulo || ""), "es"); })); })
         .catch(function () { setMetodos([]); });
-      return V2.db.collection(V2.config.col.parametros).onSnapshot(function (sn) {
-        var m = {}; sn.docs.forEach(function (d) { var x = d.data() || {}; if (x.cliente) m[x.cliente] = x; });
-        setDocs(m); setErr("");
-      }, function (e) { setDocs({}); setErr("No se pudieron cargar los parámetros: " + ((e && e.message) || e)); });
     }, []);
 
-    if (!clientes || !docs) return <V2.Cargando texto="Cargando clientes…" />;
+    if (!clientes || par.cargando) return <V2.Cargando texto="Cargando parámetros…" />;
+    var lista = par.lista;
+    // Clientes del catálogo + los que ya tienen parámetro aunque no estén en el catálogo.
+    var todosClientes = clientes.slice();
+    lista.forEach(function (p) { if (p.cliente && todosClientes.indexOf(p.cliente) < 0) todosClientes.push(p.cliente); });
 
-    // Clientes del catálogo + los que ya tienen parámetro guardado aunque no estén en el catálogo.
-    var todos = clientes.slice();
-    Object.keys(docs).forEach(function (c) { if (todos.indexOf(c) < 0) todos.push(c); });
-    var configurados = todos.filter(function (c) { return docs[c] && docs[c].prompt; }).length;
+    if (editando) return <EditorParametro parametro={editando.parametro} lista={lista} clientes={todosClientes} metodos={metodos}
+      onVolver={function (m) { setEditando(null); setMsg(m); }} />;
+
+    var visibles = lista.filter(function (p) { return !filtro || (filtro === "dasa" ? p.tipo === "dasa" : p.cliente === filtro); });
+    var sinParam = clientes.filter(function (c) { return !V2.parametroPredeterminado(lista, c); });
+
+    var eliminar = function (p) {
+      var col = V2.db.collection(V2.config.col.parametros);
+      var batch = V2.db.batch();
+      batch.delete(col.doc(p.id));
+      // Si era el predeterminado, pasa a serlo el más reciente que quede de ese cliente.
+      if (p.tipo === "cliente" && p.predeterminado) {
+        var resto = lista.filter(function (x) { return x.id !== p.id && x.tipo === "cliente" && x.cliente === p.cliente; })
+          .sort(function (a, b) { return String(b.actualizadoEn).localeCompare(String(a.actualizadoEn)); });
+        if (resto[0]) batch.update(col.doc(resto[0].id), { predeterminado: true });
+      }
+      batch.commit()
+        .then(function () { setBorrando(null); setMsg({ tipo: "ok", texto: "Se eliminó “" + p.nombre + "”. Los análisis ya hechos con él se conservan." }); })
+        .catch(function (e) { setBorrando(null); setMsg({ tipo: "error", texto: "No se pudo eliminar: " + ((e && e.message) || e) }); });
+    };
 
     return <div>
-      {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
-      <div className="v2-sub" style={{ marginBottom: 12 }}>
-        <b className="v2-num">{configurados}</b> de <b className="v2-num">{todos.length}</b> clientes con parámetro definido. Elegí un cliente para ver o cambiar los temas que se revisan en sus llamadas.
+      {par.error && <V2.Aviso tipo="error">{par.error}</V2.Aviso>}
+      {msg && <V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso>}
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+        <span className="v2-sub"><b className="v2-num">{lista.length}</b> parámetro{lista.length === 1 ? "" : "s"} · <b className="v2-num">{lista.filter(function (p) { return p.tipo === "dasa"; }).length}</b> de DASA</span>
+        <select aria-label="Filtrar por cliente" value={filtro} onChange={function (e) { setFiltro(e.target.value); }} style={V2.estiloInput}>
+          <option value="">Todos</option>
+          <option value="dasa">Definidos por DASA</option>
+          {todosClientes.map(function (c) { return <option key={c} value={c}>{c}</option>; })}
+        </select>
+        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setMsg(null); setEditando({ parametro: null }); }}>+ Nuevo parámetro</V2.Boton></span>
       </div>
 
-      <V2.Tarjeta style={{ marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <label htmlFor="param-cliente" style={{ fontWeight: 700, fontSize: 13 }}>Cliente</label>
-          <select id="param-cliente" value={sel} onChange={function (e) { setSel(e.target.value); }}
-            style={Object.assign({}, V2.estiloInput, { minWidth: 260, maxWidth: "100%", fontSize: 14 })}>
-            <option value="">Elegir cliente…</option>
-            {todos.map(function (c) {
-              var ok = docs[c] && docs[c].prompt;
-              return <option key={c} value={c}>{c}{ok ? "" : " · sin parámetro"}</option>;
-            })}
-          </select>
-          {sel && (docs[sel] && docs[sel].prompt
-            ? <V2.Chip color={V2.C.ok}>Definido</V2.Chip>
-            : <V2.Chip color={V2.C.warn}>Sin parámetro</V2.Chip>)}
-        </div>
-      </V2.Tarjeta>
+      {sinParam.length > 0 && <V2.Aviso tipo="alerta">Clientes sin parámetro predeterminado: {sinParam.join(" · ")}. Sus llamadas se pueden analizar eligiendo un parámetro de DASA o de otro cliente.</V2.Aviso>}
 
-      {sel
-        ? <EditorParametro key={sel} cliente={sel} doc={docs[sel]} metodos={metodos} />
-        : <div className="v2-tarjeta" style={{ textAlign: "center", padding: "36px 20px" }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Elegí un cliente en el desplegable</div>
-            <div className="v2-sub">Se abre la tabla de temas y el contexto con los que la IA analiza sus llamadas.</div>
-          </div>}
+      {!lista.length ? <div className="v2-tarjeta" style={{ textAlign: "center", padding: "36px 20px" }}>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Todavía no hay parámetros</div>
+          <div className="v2-sub" style={{ marginBottom: 14 }}>Creá uno por cliente o uno general de DASA con los temas que la IA tiene que revisar.</div>
+          <V2.Boton onClick={function () { setEditando({ parametro: null }); }}>+ Nuevo parámetro</V2.Boton>
+        </div>
+        : <div className="v2-tabla-caja">
+          <table className="v2-tabla v2-tarjetas">
+            <thead><tr><th>Parámetro</th><th>Definido por</th><th>Temas</th><th>Última modificación</th><th></th></tr></thead>
+            <tbody>
+              {visibles.map(function (p) {
+                var nTemas = p.temas ? V2.temasValidos(p.temas).length : 0;
+                return <React.Fragment key={p.id}>
+                  <tr>
+                    <td><div style={{ fontWeight: 700 }}>{p.nombre}</div>
+                      {p.tipo === "cliente" && p.predeterminado && <span className="v2-sub">Predeterminado para {p.cliente}</span>}</td>
+                    <td data-label="Definido por">{p.tipo === "dasa" ? <V2.Chip color={V2.C.info}>DASA</V2.Chip> : <V2.Chip>{p.cliente}</V2.Chip>}</td>
+                    <td data-label="Temas" className="v2-num">{nTemas ? nTemas : <span style={{ color: V2.C.warn }}>Solo texto</span>}</td>
+                    <td data-label="Modificado">{fmtFechaHora(p.actualizadoEn)}<span className="v2-sub">{p.actualizadoPor || "—"}</span></td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <V2.Boton tipo="link" chico onClick={function () { setMsg(null); setEditando({ parametro: p }); }}>Editar</V2.Boton>{" · "}
+                      <V2.Boton tipo="link" chico onClick={function () { setBorrando(p.id); }}>Eliminar</V2.Boton>
+                    </td>
+                  </tr>
+                  {borrando === p.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
+                    <V2.Aviso tipo="alerta">
+                      ¿Eliminar “{p.nombre}”? Ya no se va a poder elegir para analizar; los análisis hechos con él se conservan.{" "}
+                      <V2.Boton tipo="peligro" chico onClick={function () { eliminar(p); }}>Sí, eliminar</V2.Boton>{" "}
+                      <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
+                    </V2.Aviso>
+                  </td></tr>}
+                </React.Fragment>;
+              })}
+              {!visibles.length && <tr><td colSpan={5} className="v2-sub" style={{ padding: 20, textAlign: "center" }}>No hay parámetros con ese filtro.</td></tr>}
+            </tbody>
+          </table>
+        </div>}
     </div>;
   }
 
-  V2.registrar({ id: "parametros", titulo: "Parámetros de análisis por cliente", grupo: "Configuración", icono: "🎯", orden: 0, componente: PantallaParametros });
+  V2.registrar({ id: "parametros", titulo: "Parámetros de Análisis", grupo: "Configuración", icono: "🎯", orden: 0, componente: PantallaParametros });
 })();

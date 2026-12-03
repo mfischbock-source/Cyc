@@ -39,7 +39,8 @@ V2.config = {
     accesos: "usuarios_v2",        // perfiles del v2: {email, nombre, role, estado} (los administra el admin)
     invitaciones: "invitaciones_v2", // mails habilitados de antemano por el propietario: id = mail, {role, creadoPor, usadoEn?}
     ingresos: "ingresos_v2",       // registro de ingresos (quién entró y cuándo): solo lo ve el propietario
-    parametros: "parametros_cliente" // prompt de análisis por cliente: id = V2.slugCliente(cliente), {cliente, prompt, actualizadoPor, actualizadoEn}
+    parametros: "parametros_cliente", // Parámetros de Análisis (ver V2.normalizarParametro)
+    listado: "configuracion"          // doc "listado_auditorias": template del Listado de auditorías
   },
   // Login: entran los mails de este dominio y los que el propietario habilita a mano (Configuración → Usuarios).
   dominio: "dasaargentina.com",
@@ -100,7 +101,7 @@ V2.temasValidos = function (temas) {
 };
 V2.armarPromptCliente = function (cliente, temas, contexto) {
   var lista = V2.temasValidos(temas);
-  var txt = "Sos auditor de calidad de un call center de cobranzas. Cliente: " + cliente + ".\n\n";
+  var txt = "Sos auditor de calidad de un call center de cobranzas. " + (cliente ? ("Cliente: " + cliente + ".") : "Parámetro general de DASA: aplica a cualquier cliente (el cliente de la llamada se indica aparte).") + "\n\n";
   if (String(contexto || "").trim()) txt += "CONTEXTO DEL CLIENTE Y CRITERIOS PARA AFINAR EL ANÁLISIS:\n" + String(contexto).trim() + "\n\n";
   if (lista.length) {
     txt += "TEMAS QUE HAY QUE REVISAR EN LA LLAMADA (devolvé un criterio por tema, con este mismo nombre y peso, en este orden):\n";
@@ -112,6 +113,51 @@ V2.armarPromptCliente = function (cliente, temas, contexto) {
       + "En 'analisis' resumí en 2-3 oraciones por qué la llamada obtiene ese nivel de cumplimiento.";
   }
   return txt;
+};
+
+// ── Parámetros de Análisis (colección parametros_cliente) ─────────────────────────────────
+// Doc: {nombre, tipo: "cliente"|"dasa", cliente, predeterminado, temas, contexto, prompt, actualizadoPor, actualizadoEn}
+// Puede haber varios por cliente (uno marcado como predeterminado) y generales de DASA (sin cliente).
+// Docs anteriores al 03/12/2026 (id = slug del cliente, sin "tipo"): parámetro de cliente predeterminado.
+// Los resultados en analisis_v2 usan metodoId = "param-" + id del doc.
+V2.normalizarParametro = function (id, d) {
+  d = d || {};
+  var tipo = d.tipo === "dasa" ? "dasa" : "cliente";
+  return {
+    id: id, tipo: tipo, cliente: tipo === "cliente" ? (d.cliente || "") : "",
+    nombre: d.nombre || (tipo === "dasa" ? "Parámetro DASA" : ("Parámetro " + (d.cliente || ""))),
+    predeterminado: tipo === "cliente" ? (d.predeterminado !== false) : false,
+    temas: Array.isArray(d.temas) ? d.temas : null, contexto: typeof d.contexto === "string" ? d.contexto : null,
+    prompt: d.prompt || "", actualizadoPor: d.actualizadoPor || "", actualizadoEn: d.actualizadoEn || "", _crudo: d
+  };
+};
+V2.etiquetaParametro = function (p) { return p ? (p.nombre + (p.tipo === "dasa" ? " · DASA" : (" · " + p.cliente))) : "—"; };
+// Predeterminado de un cliente: el marcado; si hay varios o ninguno, el modificado más recientemente.
+V2.parametroPredeterminado = function (lista, cliente) {
+  var deCli = (lista || []).filter(function (p) { return p.tipo === "cliente" && p.cliente === cliente && String(p.prompt || "").trim(); });
+  deCli.sort(function (a, b) { return (b.predeterminado ? 1 : 0) - (a.predeterminado ? 1 : 0) || String(b.actualizadoEn).localeCompare(String(a.actualizadoEn)); });
+  return deCli[0] || null;
+};
+V2.parametros = []; V2._parSubs = []; V2._parUnsub = null; V2._parEstado = { cargando: true, error: "" };
+// Hook: {lista, cargando, error} de todos los parámetros, en vivo (un solo listener para toda la app).
+V2.useParametros = function () {
+  var st = useState({ lista: V2.parametros, cargando: V2._parEstado.cargando, error: V2._parEstado.error }); var val = st[0], setVal = st[1];
+  useEffect(function () {
+    V2._parSubs.push(setVal);
+    if (!V2._parUnsub && V2.db) {
+      V2._parUnsub = V2.db.collection(V2.config.col.parametros).onSnapshot(function (sn) {
+        V2.parametros = sn.docs.map(function (d) { return V2.normalizarParametro(d.id, d.data()); })
+          .sort(function (a, b) { return (a.tipo === b.tipo ? 0 : a.tipo === "dasa" ? -1 : 1) || String(a.cliente).localeCompare(String(b.cliente)) || String(a.nombre).localeCompare(String(b.nombre)); });
+        V2._parEstado = { cargando: false, error: "" };
+        V2._parSubs.forEach(function (f) { f({ lista: V2.parametros, cargando: false, error: "" }); });
+      }, function (e) {
+        V2._parEstado = { cargando: false, error: "No se pudieron cargar los parámetros: " + ((e && e.message) || e) };
+        V2._parSubs.forEach(function (f) { f({ lista: V2.parametros, cargando: false, error: V2._parEstado.error }); });
+      });
+    }
+    return function () { V2._parSubs = V2._parSubs.filter(function (f) { return f !== setVal; }); };
+  }, []);
+  return val;
 };
 
 // ── Calificación del audio: niveles según el % de cumplimiento de los temas ───────────────
