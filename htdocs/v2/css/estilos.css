@@ -177,7 +177,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .v2-nav-grupo-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:6px;padding:9px 10px;border-radius:7px;border:0;background:none;color:#fff;font-size:14px;font-weight:600;text-align:left;cursor:pointer;font-family:inherit}
 .v2-nav-grupo-btn:hover{background:rgba(255,255,255,.08)}
 .v2-nav-grupo-btn:focus-visible,.v2-nav-item:focus-visible{outline:2px solid #8fae89;outline-offset:1px}
-.v2-nav-grupo-activo{box-shadow:inset 3px 0 0 #8fae89}
 .v2-nav-grupo-flecha{font-size:11px;color:#8fae89}
 .v2-nav-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:7px;border:0;background:none;color:#dfeadb;text-decoration:none;font-size:13px;text-align:left;cursor:pointer;font-family:inherit}
 .v2-nav-item:hover{background:rgba(255,255,255,.08)}

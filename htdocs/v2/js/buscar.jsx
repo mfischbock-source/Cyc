@@ -79,7 +79,7 @@
     }
   }
   function filtrosIniciales() {
-    return { desde: V2.primeroDeMes(), hasta: V2.hoy(), clientes: [], crms: [], tipifs: [], buscarAlguien: "", deudor: "" };
+    return { desde: V2.primeroDeMes(), hasta: V2.hoy(), clientes: [], crms: [], tipifs: [], gestores: [], buscarAlguien: "", deudor: "" };
   }
   // Carteras disponibles para el panel: si hay clientes tildados, solo las suyas; si no, todas (con su cliente dueño).
   function carterasDisponibles(catalogo, clientesSel) {
@@ -126,6 +126,7 @@
   // Desplegable con tildes (varios a la vez). Se cierra con click afuera o Escape.
   function DesplegableMulti(props) { // {id, items:[{key,label,count}], seleccion:[key], onChange, todos, vacio}
     var stA = useState(false); var abierto = stA[0], setAbierto = stA[1];
+    var stQ = useState(""); var q = stQ[0], setQ = stQ[1];
     var cajaRef = useRef(null);
     useEffect(function () {
       if (!abierto) return;
@@ -135,12 +136,16 @@
       return function () { document.removeEventListener("mousedown", fuera); document.removeEventListener("keydown", esc); };
     }, [abierto]);
     var sel = props.seleccion || [], items = props.items || [];
-    var texto = !items.length ? (props.vacio || "Sin opciones")
+    var etiquetaDe = function (k) { var it = items.filter(function (x) { return x.key === k; })[0]; return it ? it.label : k; };
+    var texto = props.cargando ? "Cargando…"
+      : !items.length ? (props.vacio || "Sin opciones")
       : !sel.length ? (props.todos || "Todos")
-      : sel.length === 1 ? sel[0]
+      : sel.length === 1 ? etiquetaDe(sel[0])
       : (sel.length + " seleccionados");
+    var qn = q.trim().toLowerCase();
+    var visibles = qn ? items.filter(function (it) { return String(it.label).toLowerCase().indexOf(qn) >= 0; }) : items;
     return <div ref={cajaRef} style={{ position: "relative", marginTop: 6 }}>
-      <button type="button" id={props.id} aria-haspopup="listbox" aria-expanded={abierto} disabled={!items.length}
+      <button type="button" id={props.id} aria-haspopup="listbox" aria-expanded={abierto} disabled={!items.length || props.cargando}
         onClick={function () { setAbierto(!abierto); }}
         style={Object.assign({}, V2.estiloInput, { width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: items.length ? "pointer" : "default", textAlign: "left", font: "inherit", fontSize: 13 })}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: sel.length ? 600 : 400 }}>{texto}</span>
@@ -148,11 +153,13 @@
       </button>
       {abierto && <div role="listbox" aria-multiselectable="true"
         style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "calc(100% + 4px)", background: V2.C.white, border: "1px solid " + V2.C.border, borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,.12)", padding: 8 }}>
+        {props.buscador && <input autoFocus aria-label={props.buscador} placeholder={props.buscador} value={q} onChange={function (e) { setQ(e.target.value); }}
+          style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", marginBottom: 6 })} />}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginBottom: 6 }}>
-          <a style={{ cursor: "pointer" }} onClick={function () { props.onChange(items.map(function (it) { return it.key; })); }}>Marcar todos</a>
+          <a style={{ cursor: "pointer" }} onClick={function () { var n = sel.slice(); visibles.forEach(function (it) { if (n.indexOf(it.key) < 0) n.push(it.key); }); props.onChange(n); }}>{qn ? "Marcar los que coinciden" : "Marcar todos"}</a>
           <a style={{ cursor: "pointer" }} onClick={function () { props.onChange([]); }}>Ninguno</a>
         </div>
-        <ListaConTilde maxH={280} items={items} seleccion={sel} onChange={props.onChange} />
+        <ListaConTilde maxH={280} items={visibles} seleccion={sel} onChange={props.onChange} vacio="Nada coincide con la búsqueda." />
       </div>}
     </div>;
   }
@@ -160,10 +167,14 @@
   function PanelFiltros(props) {
     var f = props.filtros, setF = props.setFiltros;
     var clientesItems = (props.catalogo || []).map(function (c) { return { key: c.cliente, label: c.cliente, count: props.conteosClientes ? props.conteosClientes[c.cliente] : undefined }; });
-    var stTipifQ = useState(""); var tipifQ = stTipifQ[0], setTipifQ = stTipifQ[1];
-    var tipifqn = tipifQ.trim().toLowerCase();
-    var tipifItems = (props.tipifsCat || []).filter(function (o) { return !tipifqn || String(o.tipif || "").toLowerCase().indexOf(tipifqn) >= 0; })
-      .map(function (o) { return { key: o.tipif, label: o.tipif, count: o.cantidad }; });
+    var tipifItems = (props.tipifsCat || []).map(function (o) { return { key: o.tipif, label: o.tipif, count: o.cantidad }; });
+    // Gestores (operadores de Neotel con nombre en "usuarios"). Con clientes elegidos, primero los de esos clientes.
+    var ops = props.mapaOps || {};
+    var gestorItems = Object.keys(ops).map(function (id) { return { key: id, label: ops[id].nombre + " (" + id + ")", cli: ops[id].cliente || "" }; })
+      .sort(function (a, b) {
+        var pa = f.clientes.length && f.clientes.indexOf(a.cli) >= 0 ? 0 : 1, pb = f.clientes.length && f.clientes.indexOf(b.cli) >= 0 ? 0 : 1;
+        return pa - pb || a.label.localeCompare(b.label, "es");
+      });
     var stMasivoAbierto = useState(false); var masivoAbierto = stMasivoAbierto[0], setMasivoAbierto = stMasivoAbierto[1];
     var fileRef = useRef(null);
     var errDias = diffDias(f.desde, f.hasta) > 45 ? ("El rango no puede superar 45 días (hoy: " + diffDias(f.desde, f.hasta) + ").") : "";
@@ -186,11 +197,15 @@
       </div>
 
       <div>
-        <h3>Tipificación</h3>
-        <input placeholder="Buscar tipificación…" value={tipifQ} onChange={function (e) { setTipifQ(e.target.value); }} style={Object.assign({}, V2.estiloInput, { width: "100%", margin: "6px 0 4px" })} />
-        {props.cargandoTipifs ? <div className="v2-sub">Cargando…</div>
-          : <ListaConTilde maxH={260} items={tipifItems} seleccion={f.tipifs} vacio="Sin tipificaciones para el filtro elegido."
-            onChange={function (n) { setF(Object.assign({}, f, { tipifs: n })); }} />}
+        <h3><label htmlFor="buscar-tipifs">Tipificación</label></h3>
+        <DesplegableMulti id="buscar-tipifs" items={tipifItems} seleccion={f.tipifs} todos="Todas las tipificaciones" vacio="Sin tipificaciones para el filtro elegido"
+          cargando={props.cargandoTipifs} buscador="Buscar tipificación…" onChange={function (n) { setF(Object.assign({}, f, { tipifs: n })); }} />
+      </div>
+
+      <div>
+        <h3><label htmlFor="buscar-gestores">Gestor</label></h3>
+        <DesplegableMulti id="buscar-gestores" items={gestorItems} seleccion={f.gestores} todos="Todos los gestores" vacio="Cargando gestores…"
+          buscador="Buscar por nombre o ID…" onChange={function (n) { setF(Object.assign({}, f, { gestores: n })); }} />
       </div>
 
       <div>
@@ -229,6 +244,7 @@
     f.clientes.forEach(function (c) { chips.push({ k: "cliente:" + c, label: "Cliente", val: c }); });
     f.crms.forEach(function (id) { var ct = props.carterasIndex[id]; chips.push({ k: "crm:" + id, label: "Cartera", val: ct ? ct.nombre : id }); });
     f.tipifs.forEach(function (t) { chips.push({ k: "tipif:" + t, label: "Tipificación", val: t }); });
+    (f.gestores || []).forEach(function (g) { chips.push({ k: "gestor:" + g, label: "Gestor", val: V2.nombreOperador(props.mapaOps, g) }); });
     if (f.buscarAlguien) chips.push({ k: "buscarAlguien", label: "Buscar", val: f.buscarAlguien });
     if (f.deudor) chips.push({ k: "deudor", label: "Deudor", val: f.deudor });
     var nums = parseNumerosMasivo(props.numerosTexto);
@@ -782,6 +798,7 @@
         clientes: filtros.clientes, crms: filtros.crms,
         desde: filtros.desde, hasta: filtros.hasta,
         tipifs: filtros.tipifs.length ? filtros.tipifs : undefined,
+        gestores: (filtros.gestores || []).length ? filtros.gestores : undefined,
         deudor: filtros.deudor.trim() || undefined,
         numeros: numerosFinal.length ? numerosFinal : undefined,
         pagina: pagina || 1, porPagina: POR_PAGINA
@@ -805,6 +822,7 @@
     var onQuitarChip = function (k) {
       if (k.indexOf("cliente:") === 0) { var c = k.slice(8); setFiltros(Object.assign({}, filtros, { clientes: filtros.clientes.filter(function (x) { return x !== c; }) })); }
       else if (k.indexOf("crm:") === 0) { var id = parseInt(k.slice(4), 10); setFiltros(Object.assign({}, filtros, { crms: filtros.crms.filter(function (x) { return x !== id; }) })); }
+      else if (k.indexOf("gestor:") === 0) { var gid = k.slice(7); setFiltros(Object.assign({}, filtros, { gestores: (filtros.gestores || []).filter(function (x) { return x !== gid; }) })); }
       else if (k.indexOf("tipif:") === 0) { var t = k.slice(6); setFiltros(Object.assign({}, filtros, { tipifs: filtros.tipifs.filter(function (x) { return x !== t; }) })); }
       else if (k === "buscarAlguien") setFiltros(Object.assign({}, filtros, { buscarAlguien: "" }));
       else if (k === "deudor") setFiltros(Object.assign({}, filtros, { deudor: "" }));
@@ -1025,7 +1043,7 @@
 
     return <div>
       <div className="v2-dos">
-        <PanelFiltros filtros={filtros} setFiltros={setFiltros} catalogo={catalogoClientes} conteosClientes={conteosClientes}
+        <PanelFiltros filtros={filtros} setFiltros={setFiltros} catalogo={catalogoClientes} conteosClientes={conteosClientes} mapaOps={mapaOps}
           tipifsCat={tipifsParaMostrar} cargandoTipifs={cargandoTipifs}
           numerosTexto={numerosTexto} setNumerosTexto={setNumerosTexto} onCargarArchivo={onCargarArchivo} msgCarga={msgCarga}
           onBuscar={onBuscar} onLimpiar={onLimpiar} buscando={buscando} />
@@ -1035,7 +1053,7 @@
           {errBusq && <V2.Aviso tipo="error" onCerrar={function () { setErrBusq(""); }}>{errBusq}</V2.Aviso>}
           {avisoGeneral && <V2.Aviso tipo="alerta" onCerrar={function () { setAvisoGeneral(""); pausaRef.current = false; }}>{avisoGeneral}</V2.Aviso>}
 
-          <ChipsFiltros filtros={filtros} numerosTexto={numerosTexto} carterasIndex={carterasIndex} onQuitar={onQuitarChip} onLimpiar={onLimpiar} />
+          <ChipsFiltros filtros={filtros} numerosTexto={numerosTexto} carterasIndex={carterasIndex} mapaOps={mapaOps} onQuitar={onQuitarChip} onLimpiar={onLimpiar} />
 
           {resultado && <IndicadoresBusqueda total={resultado.total} filas={filas} resultadosMap={resultadosMap} />}
 

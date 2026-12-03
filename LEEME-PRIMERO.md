@@ -18,6 +18,7 @@ Descomprimí la carpeta, abrila con Claude y pedile lo que quieras. Claude lee `
 | Usuarios e invitaciones / ingresos | `htdocs/v2/js/usuarios.jsx`, `ingresos.jsx` |
 | Menú, login, permisos por pantalla | `htdocs/v2/js/app.jsx`, `nucleo.jsx` |
 | Estilos | `htdocs/v2/css/estilos.css` |
+| Filtro por gestor en el server (`v2/api/buscar.php`) | aplicar con `server-tools/aplicar_filtro_gestor.php` |
 | App anterior (`/anterior/`) | `htdocs/index.html` |
 | Login del backend | `htdocs/cyc_auth.php`, `sesion.php`, `cyc_sesion.jsx` |
 | Transcripción / análisis IA | `htdocs/transcribir.php`, `analizar.php` |

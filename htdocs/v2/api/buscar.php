@@ -77,6 +77,14 @@ if (!empty($body['tipifs']) && is_array($body['tipifs'])) {
 }
 $deudorReq = trim((string) ($body['deudor'] ?? ''));
 if ($deudorReq !== '' && mb_strlen($deudorReq) < 3) respond(['error' => 'El nombre del deudor debe tener al menos 3 letras.'], 400);
+// Filtro por gestor (03/12/2026): IDs de operador de Neotel (columna USUARIO de las TK). Se aplica
+// al juntar las filas de cada tabla (así el tope de 5000 cuenta solo las del gestor) y otra vez antes de paginar.
+$gestoresReq = [];
+if (!empty($body['gestores']) && is_array($body['gestores'])) {
+    foreach ($body['gestores'] as $g) { $g = preg_replace('/\D/', '', (string) $g); if ($g !== '' && strlen($g) <= 10) $gestoresReq[$g] = true; }
+}
+if (count($gestoresReq) > 200) respond(['error' => 'Demasiados gestores (máximo 200).'], 400);
+$esDeGestor = function ($r) use ($gestoresReq) { return !$gestoresReq || isset($gestoresReq[(string) ($r['usuario'] ?? '')]); };
 
 // ── 5. Números: idLlamada/dni/telefono sueltos + numeros[] masivo, todos por la
 //      MISMA clasificación por largo (reusa la lógica de buscar_numero). Los campos
@@ -237,7 +245,7 @@ if (!$sinResultadosPorAnd && $tablas) {
             error_log('[v2/buscar] tk (' . $tk . '): ' . $e->getMessage());
             continue;   // esa tabla falló (ej. no existe realmente pese a figurar en sys.tables): se saltea, no aborta toda la búsqueda
         }
-        foreach ($rowsTabla as $rw) $filasAll[] = $rw;
+        foreach ($rowsTabla as $rw) if ($esDeGestor($rw)) $filasAll[] = $rw;   // filtro por gestor (03/12/2026)
     }
 }
 
@@ -315,6 +323,7 @@ if ($puedeExplicar) {
 foreach ($notasLargo as $n => $txt) $explicaciones[$n] = $txt;
 
 // ── 10. Orden, tope, paginado ────────────────────────────────────────────────
+if ($gestoresReq) $filasAll = array_values(array_filter($filasAll, $esDeGestor));   // filtro por gestor (03/12/2026)
 usort($filasAll, function ($a, $b) { return strcmp((string) $b['inicio'], (string) $a['inicio']); });
 if (count($filasAll) > 5000) { $filasAll = array_slice($filasAll, 0, 5000); $corteAnticipado = true; }
 $total = count($filasAll);

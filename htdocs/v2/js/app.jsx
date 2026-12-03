@@ -13,7 +13,27 @@ var LS_PANTALLA = "v2_pantalla_activa";
 var PLACEHOLDERS = [];
 var GRUPOS = ["Calidad de audios", "Capacitación", "Configuración"];
 // La barra muestra solo los grupos; sus pantallas aparecen al tocarlos (03/12/2026).
-var ICONO_GRUPO = { "Calidad de audios": "🎧", "Capacitación": "🎓", "Configuración": "⚙️" };
+// Íconos de línea de un solo color (toman el color del texto), en lugar de emojis de colores (03/12/2026).
+var ICONO_GRUPO = { "Calidad de audios": "audio", "Capacitación": "capacitacion", "Configuración": "config" };
+var TRAZOS = {
+  audio: <g><path d="M3 15v-3a9 9 0 0 1 18 0v3" /><rect x="3" y="15" width="4" height="6" rx="1" /><rect x="17" y="15" width="4" height="6" rx="1" /></g>,
+  capacitacion: <g><path d="M2 9l10-5 10 5-10 5z" /><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5" /></g>,
+  config: <g><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></g>,
+  buscar: <g><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></g>,
+  "control-interno": <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />,
+  "cap-cursos": <g><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z" /><path d="M8 7h8" /></g>,
+  "cap-seguimiento": <path d="M3 21h18M6 21V11M11 21V5M16 21v-7M21 21v-4" />,
+  parametros: <path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17" />,
+  calificacion: <g><path d="M3 12V3h9l9 9-9 9z" /><circle cx="7.5" cy="7.5" r="1.5" /></g>,
+  listado: <g><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2.5h6V4M9 10h6M9 14h6" /></g>,
+  usuarios: <g><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .7 3.5 2.6 3.5 5.5" /></g>
+};
+function Icono(props) { // {nombre, tam}
+  var t = props.tam || 16;
+  return <svg width={t} height={t} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, verticalAlign: "-3px" }}>
+    {TRAZOS[props.nombre] || <circle cx="12" cy="12" r="4" />}
+  </svg>;
+}
 
 // Permiso que pide cada pantalla (V2.puede). Las que no figuran acá las ve cualquier rol con acceso.
 var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
@@ -253,14 +273,14 @@ function Shell(props) {
         var abierto = !!abiertos[grupo];
         var contieneActiva = items.some(function (it) { return it.id === activo; });
         return <div key={grupo}>
-          <button type="button" className={"v2-nav-grupo-btn" + (contieneActiva ? " v2-nav-grupo-activo" : "")} aria-expanded={abierto} onClick={function () { alternarGrupo(grupo); }}>
-            <span>{ICONO_GRUPO[grupo] || ""} {grupo}</span>
+          <button type="button" className="v2-nav-grupo-btn" aria-expanded={abierto} aria-current={contieneActiva ? "true" : undefined} onClick={function () { alternarGrupo(grupo); }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icono nombre={ICONO_GRUPO[grupo]} tam={17} />{grupo}</span>
             <span aria-hidden="true" className="v2-nav-grupo-flecha">{abierto ? "▾" : "▸"}</span>
           </button>
           {abierto && items.map(function (it) {
             var clase = "v2-nav-item" + (it.id === activo ? " v2-nav-item-activa" : "") + (it.esPlaceholder ? " v2-nav-item-prox" : "");
             return <button key={it.id} type="button" className={clase} style={{ paddingLeft: 26 }} onClick={function () { ir(it.id); }}>
-              <span>{it.icono} {it.titulo}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icono nombre={it.id} />{it.titulo}</span>
               {it.esPlaceholder && <span className="v2-nav-item-prox-etq">próximamente</span>}
             </button>;
           })}
@@ -279,7 +299,7 @@ function Shell(props) {
     <div className="v2-contenido">
       <div className="v2-cab">
         <button className="v2-hamburguesa" onClick={function () { setMenuAbierto(!menuAbierto); }} aria-label="Abrir menú" title="Abrir menú">☰</button>
-        <h2>{itemActivo ? (itemActivo.icono + " " + itemActivo.titulo) : "DASA · Calidad"}</h2>
+        <h2 style={{ display: "flex", alignItems: "center", gap: 10 }}>{itemActivo ? <Icono nombre={itemActivo.id} tam={20} /> : null}{itemActivo ? itemActivo.titulo : "DASA · Calidad"}</h2>
       </div>
       <main className="v2-main">
         <V2.ErrorBoundary key={activo}>
