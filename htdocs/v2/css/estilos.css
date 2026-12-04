@@ -152,6 +152,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .v2-facetas-lista label span:last-child{color:var(--tinta-3);font-family:var(--mono);font-size:12px}
 
 .v2-dos{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px}
+/* Filtros horizontales arriba de la grilla (Buscar y analizar, 04/12/2026) */
+.v2-facetas.v2-facetas-h{position:static;max-height:none;overflow:visible;display:grid;grid-template-columns:minmax(250px,1.5fr) repeat(3,minmax(170px,1fr)) minmax(250px,1.5fr);gap:12px 16px;align-items:start;margin-bottom:14px}
+.v2-facetas-h .v2-facetas-acciones{position:static;grid-column:1/-1;margin:0;padding:10px 0 0;background:none;justify-content:flex-end}
+@media (max-width:1250px){.v2-facetas.v2-facetas-h{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.v2-facetas.v2-facetas-h{grid-template-columns:minmax(0,1fr)}}
 
 /* ── Login ────────────────────────────────────────────────────────────────────────────── */
 .v2-login-fondo{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:#1b3818}

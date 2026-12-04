@@ -197,7 +197,8 @@
     if (sep.nombre) resumenDeudor.push("nombre “" + sep.nombre + "”");
     sep.numeros.forEach(function (d) { resumenDeudor.push(tipoNumero(d) + " " + d); });
 
-    return <aside className="v2-facetas" aria-label="Filtros">
+    // Filtros en una franja horizontal arriba de la grilla (04/12/2026; antes era un panel lateral).
+    return <section className="v2-facetas v2-facetas-h" aria-label="Filtros">
       <div>
         <h3>Período</h3>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 6 }}>
@@ -249,10 +250,10 @@
       </div>
 
       <div className="v2-facetas-acciones">
-        <V2.Boton onClick={props.onBuscar} disabled={!!errDias || !!errDeudor || props.buscando} style={{ flex: 1 }}>{props.buscando ? "Buscando…" : "Buscar"}</V2.Boton>
         <V2.Boton tipo="secundario" onClick={props.onLimpiar}>Limpiar</V2.Boton>
+        <V2.Boton onClick={props.onBuscar} disabled={!!errDias || !!errDeudor || props.buscando} style={{ minWidth: 160 }}>{props.buscando ? "Buscando…" : "Buscar"}</V2.Boton>
       </div>
-    </aside>;
+    </section>;
   }
 
   function ChipsFiltros(props) { // {filtros, numerosTexto, carterasIndex, onQuitar, onLimpiar}
@@ -467,7 +468,7 @@
       <span className="v2-cuenta">{n} tildada{n === 1 ? "" : "s"}</span>
       {V2.puede("analizar") && n > 0 && <V2.Boton disabled={props.colaActiva} onClick={props.onPedirAnalizar}>Analizar {n}…</V2.Boton>}
       {n > 0 && V2.puede("descargar") && V2.ModalListado && <V2.Boton tipo="secundario" onClick={props.onListado} title="Carpeta en Google Drive con las grabaciones + Google Sheet con el listado (o un .zip)">Listado de auditoría ({props.analizadasSel})…</V2.Boton>}
-      {n > 0 && <V2.Boton tipo="secundario" onClick={props.onDescargar}>Descargar grabaciones ({n})</V2.Boton>}
+      {n > 0 && V2.puede("descargar") && <V2.Boton tipo="secundario" onClick={props.onDescargar} title="Baja a Descargas el audio de cada tildada y, si está analizada, su análisis (.txt)">Descargar audios y análisis ({n})</V2.Boton>}
       {n > 0 && <V2.Boton tipo="secundario" onClick={props.onDestildar}>Destildar</V2.Boton>}
       {props.colaActiva && <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,.75)" }}>
         {"Analizando " + props.progreso.hechas + "/" + props.progreso.total + "… "}
@@ -648,24 +649,27 @@
       return resp.blob();
     }).then(function (audio) { guardarArchivo(audio, nombreAudio(grab, f || {}, r, audio)); });
   }
+  // El .txt del análisis lleva el mismo nombre que el audio (para que queden juntos en Descargas).
   function descargarDetalle(r, f, mapaOps) {
-    var nivel = r.es_valida === false ? "no_apta" : nombreNivel(r.score);
-    guardarArchivo(new Blob(["\ufeff" + textoDetalle(r, f, mapaOps)], { type: "text/plain;charset=utf-8" }),
-      "detalle_" + nombreSeguro(r.idLlamada || f.idLlamada || r.grabacion) + "_" + nombreSeguro(nivel) + ".txt");
+    var base = nombreAudio(r.grabacion || f.grabacion, f || {}, r, null).replace(/\.[a-z0-9]+$/i, "");
+    guardarArchivo(new Blob(["\ufeff" + textoDetalle(r, f, mapaOps)], { type: "text/plain;charset=utf-8" }), base + "_analisis.txt");
   }
   // Botón "Descargar audio" (+ link al detalle de la calificación si hay resultado).
   function BotonDescargarAudio(props) { // {grabacion, fila, resultado?, mapaOps, chico}
     var st = useState(""); var estado = st[0], setEstado = st[1];
     if (!V2.puede("descargar") || !props.grabacion) return null;
+    var conAnalisis = !!props.resultado;
     var ir = function () {
       setEstado("…");
-      descargarAudio(props.grabacion, props.fila || {}, props.resultado).then(function () { setEstado("ok"); }, function (e) { setEstado((e && e.message) || "No se pudo descargar."); });
+      descargarAudio(props.grabacion, props.fila || {}, props.resultado)
+        .then(function () { if (conAnalisis) descargarDetalle(props.resultado, props.fila || {}, props.mapaOps); })
+        .then(function () { setEstado("ok"); }, function (e) { setEstado((e && e.message) || "No se pudo descargar."); });
     };
     return <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <V2.Boton tipo="secundario" chico disabled={estado === "…"} onClick={ir} title="Baja el archivo de audio a la carpeta Descargas">{estado === "…" ? "Descargando…" : "⬇ Descargar audio"}</V2.Boton>
-      {props.resultado && <a style={{ cursor: "pointer", fontSize: 12 }} title="Archivo de texto con la calificación y su justificación"
-        onClick={function () { descargarDetalle(props.resultado, props.fila || {}, props.mapaOps); }}>Descargar detalle de la calificación (.txt)</a>}
-      {estado === "ok" && <span className="v2-sub" style={{ display: "inline" }}>Listo: quedó en Descargas.</span>}
+      <V2.Boton tipo="secundario" chico disabled={estado === "…"} onClick={ir}
+        title={conAnalisis ? "Baja a Descargas el audio y un .txt con el análisis (mismo nombre)" : "Baja el archivo de audio a la carpeta Descargas"}>
+        {estado === "…" ? "Descargando…" : (conAnalisis ? "⬇ Descargar audio y análisis" : "⬇ Descargar audio")}</V2.Boton>
+      {estado === "ok" && <span className="v2-sub" style={{ display: "inline" }}>Listo: {conAnalisis ? "quedaron" : "quedó"} en Descargas.</span>}
       {estado && estado !== "…" && estado !== "ok" && <span style={{ fontSize: 12, color: V2.C.danger }}>{estado}</span>}
     </span>;
   }
@@ -1035,30 +1039,27 @@
     };
     var onAbrirModal = function (r, f, lista) { setModal({ resultado: r, fila: f, lista: lista || null }); };
 
+    // Descarga masiva (04/12/2026): por cada tildada, el audio y (si está analizada) su análisis .txt,
+    // directo a Descargas, de a uno (el navegador puede pedir una vez permiso para varias descargas).
     var onDescargar = function () {
-      var filas = (resultado && resultado.filas || []).filter(function (f) { return seleccion[f.grabacion] && !f.sinGrabacion; });
-      var grabs = filas.map(function (f) { return f.grabacion; });
-      var omitidas = seleccionCount - grabs.length;
-      if (!grabs.length) { setDescargando({ parte: 0, total: 0, errores: ["Ninguna de las tildadas tiene grabación disponible."] }); return; }
-      var lotes = []; for (var i = 0; i < grabs.length; i += 50) lotes.push(grabs.slice(i, i + 50));
-      setDescargando({ parte: 0, total: lotes.length, errores: omitidas > 0 ? [omitidas + " llamada(s) sin grabación: no se incluyen."] : [] });
-      var procesarLote = function (idx) {
-        if (idx >= lotes.length) return;
-        fetch(V2.config.api.zip, { method: "POST", headers: { "Content-Type": "application/json", "X-DASA-Token": V2.config.token }, body: JSON.stringify({ grabaciones: lotes[idx] }) })
-          .then(function (r) {
-            var ct = r.headers.get("content-type") || "";
-            if (ct.indexOf("json") >= 0) return r.json().then(function (d) { throw new Error((d && d.error) || "Error generando el zip"); });
-            return r.blob().then(function (blob) {
-              var url = URL.createObjectURL(blob), a = document.createElement("a");
-              a.href = url; a.download = "grabaciones_" + V2.hoy() + "_parte" + (idx + 1) + ".zip";
-              document.body.appendChild(a); a.click(); document.body.removeChild(a);
-              setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
-            });
-          }).catch(function (e) {
-            setDescargando(function (p) { return Object.assign({}, p, { errores: (p ? p.errores : []).concat(["Parte " + (idx + 1) + ": " + ((e && e.message) || e)]) }); });
-          }).finally(function () { setDescargando(function (p) { return Object.assign({}, p, { parte: idx + 1 }); }); procesarLote(idx + 1); });
+      var filasD = (resultado && resultado.filas || []).filter(function (f) { return seleccion[f.grabacion] && !f.sinGrabacion; });
+      var omitidas = seleccionCount - filasD.length;
+      if (!filasD.length) { setDescargando({ parte: 0, total: 0, errores: ["Ninguna de las tildadas tiene grabación disponible."] }); return; }
+      var conAn = filasD.filter(function (f) { return resultadosDe(resultadosMap, f.grabacion).length; }).length;
+      setDescargando({ parte: 0, total: filasD.length, conAnalisis: conAn, errores: omitidas > 0 ? [omitidas + " llamada(s) sin grabación: no se incluyen."] : [] });
+      var esperar = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+      var paso = function (i) {
+        if (i >= filasD.length) return;
+        var f = filasD[i], r = resultadosDe(resultadosMap, f.grabacion)[0];
+        descargarAudio(f.grabacion, f, r)
+          .then(function () { if (r) return esperar(250).then(function () { descargarDetalle(r, f, mapaOps); }); })
+          .catch(function (e) {
+            setDescargando(function (p) { return Object.assign({}, p, { errores: (p ? p.errores : []).concat(["ID " + (f.idLlamada || "—") + ": " + ((e && e.message) || e)]) }); });
+          })
+          .then(function () { setDescargando(function (p) { return Object.assign({}, p, { parte: i + 1 }); }); return esperar(400); })
+          .then(function () { paso(i + 1); });
       };
-      procesarLote(0);
+      paso(0);
     };
 
     var filas = (resultado && resultado.filas) || [];
@@ -1066,7 +1067,7 @@
     var hastaN = resultado ? ((resultado.pagina - 1) * resultado.porPagina + filas.length) : 0;
 
     return <div>
-      <div className="v2-dos">
+      <div>
         <PanelFiltros filtros={filtros} setFiltros={setFiltros} catalogo={catalogoClientes} conteosClientes={conteosClientes} mapaOps={mapaOps}
           tipifsCat={tipifsParaMostrar} cargandoTipifs={cargandoTipifs}
           numerosTexto={numerosTexto} setNumerosTexto={setNumerosTexto} onCargarArchivo={onCargarArchivo} msgCarga={msgCarga}
@@ -1084,6 +1085,16 @@
           <BarraAcciones seleccionCount={seleccionCount} onPedirAnalizar={onPedirAnalizar} onListado={onListado} analizadasSel={itemsListado().items.length}
             colaActiva={!!progreso} progreso={progreso || { hechas: 0, total: 0 }} onCancelarCola={onCancelarCola}
             onDescargar={onDescargar} onDestildar={onDestildar} />
+
+          {descargando && <V2.Tarjeta titulo="Descarga de audios y análisis" style={{ marginBottom: 10 }}>
+            <div className="v2-sub">{descargando.total
+              ? ((descargando.parte < descargando.total ? ("Descargando " + (descargando.parte + 1) + " de " + descargando.total + "…") : (descargando.total + " audio(s) descargados")) + (descargando.conAnalisis ? (" · " + descargando.conAnalisis + " con su análisis (.txt)") : " · ninguna tildada está analizada todavía"))
+              : "Nada para descargar."}</div>
+            {descargando.total > 0 && descargando.parte < descargando.total && <div className="v2-sub" style={{ marginTop: 4 }}>Si el navegador pregunta si permitís descargar varios archivos, tocá “Permitir”.</div>}
+            {(descargando.errores || []).map(function (e, i) { return <V2.Aviso key={i} tipo="error">{e}</V2.Aviso>; })}
+            {descargando.total > 0 && descargando.parte >= descargando.total && <V2.Aviso tipo="ok">Listo: quedaron en la carpeta Descargas.</V2.Aviso>}
+            {(!descargando.total || descargando.parte >= descargando.total) && <V2.Boton tipo="link" onClick={function () { setDescargando(null); }}>Cerrar</V2.Boton>}
+          </V2.Tarjeta>}
 
           {buscando && <V2.Cargando texto="Buscando llamadas…" />}
 
@@ -1112,12 +1123,7 @@
             </div>
           </div>}
 
-          {descargando && <V2.Tarjeta titulo="Descarga de grabaciones">
-            <div className="v2-sub">{descargando.total ? ("Parte " + Math.min(descargando.parte, descargando.total) + " de " + descargando.total) : "Nada para descargar."}</div>
-            {(descargando.errores || []).map(function (e, i) { return <V2.Aviso key={i} tipo="error">{e}</V2.Aviso>; })}
-            {descargando.total > 0 && descargando.parte >= descargando.total && <V2.Aviso tipo="ok">Listo.</V2.Aviso>}
-            <V2.Boton tipo="link" onClick={function () { setDescargando(null); }}>Cerrar</V2.Boton>
-          </V2.Tarjeta>}
+
         </div>
       </div>
 
