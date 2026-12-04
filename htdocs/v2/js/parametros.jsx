@@ -245,11 +245,15 @@
     };
 
     return <div>
+      <style>{".v2p-fila{cursor:pointer}.v2p-fila:hover td{background:#f3f6f1}.v2p-fila:focus-visible{outline:2px solid #437540;outline-offset:-2px}"
+        + ".v2p-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
+        + ".v2p-basurero:hover{color:#c0392b;background:#fbe9e7}.v2p-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
       {par.error && <V2.Aviso tipo="error">{par.error}</V2.Aviso>}
       {msg && <V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso>}
 
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <span className="v2-sub"><b className="v2-num">{lista.length}</b> parámetro{lista.length === 1 ? "" : "s"} · <b className="v2-num">{lista.filter(function (p) { return p.tipo === "dasa"; }).length}</b> de DASA</span>
+        <span className="v2-sub">· Tocá una fila para verla o editarla</span>
         <select aria-label="Filtrar por cliente" value={filtro} onChange={function (e) { setFiltro(e.target.value); }} style={V2.estiloInput}>
           <option value="">Todos</option>
           <option value="dasa">Definidos por DASA</option>
@@ -267,20 +271,26 @@
         </div>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Parámetro</th><th>Definido por</th><th>Temas</th><th>Última modificación</th><th></th></tr></thead>
+            <thead><tr><th>Parámetro</th><th>Definido por</th><th>Temas</th><th>Última modificación</th><th><span className="v2-sub" style={{ display: "none" }}>Eliminar</span></th></tr></thead>
             <tbody>
               {visibles.map(function (p) {
                 var nTemas = p.temas ? V2.temasValidos(p.temas).length : 0;
                 return <React.Fragment key={p.id}>
-                  <tr>
+                  <tr className="v2p-fila" tabIndex={0} role="button" aria-label={"Abrir " + p.nombre}
+                    onClick={function () { setMsg(null); setEditando({ parametro: p }); }}
+                    onKeyDown={function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMsg(null); setEditando({ parametro: p }); } }}>
                     <td><div style={{ fontWeight: 700 }}>{p.nombre}</div>
                       {p.tipo === "cliente" && p.predeterminado && <span className="v2-sub">Predeterminado para {p.cliente}</span>}</td>
                     <td data-label="Definido por">{p.tipo === "dasa" ? <V2.Chip color={V2.C.info}>DASA</V2.Chip> : <V2.Chip>{p.cliente}</V2.Chip>}</td>
                     <td data-label="Temas" className="v2-num">{nTemas ? nTemas : <span style={{ color: V2.C.warn }}>Solo texto</span>}</td>
                     <td data-label="Modificado">{fmtFechaHora(p.actualizadoEn)}<span className="v2-sub">{p.actualizadoPor || "—"}</span></td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <V2.Boton tipo="link" chico onClick={function () { setMsg(null); setEditando({ parametro: p }); }}>Editar</V2.Boton>{" · "}
-                      <V2.Boton tipo="link" chico onClick={function () { setBorrando(p.id); }}>Eliminar</V2.Boton>
+                    <td style={{ width: 48, textAlign: "right" }}>
+                      <button type="button" className="v2p-basurero" title={"Eliminar " + p.nombre} aria-label={"Eliminar " + p.nombre}
+                        onClick={function (e) { e.stopPropagation(); setBorrando(p.id); }} onKeyDown={function (e) { e.stopPropagation(); }}>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                        </svg>
+                      </button>
                     </td>
                   </tr>
                   {borrando === p.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
