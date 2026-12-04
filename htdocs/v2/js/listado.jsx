@@ -18,7 +18,7 @@
     { k: "idLlamada", t: "ID de llamada" }, { k: "gestor", t: "Gestor" }, { k: "deudor", t: "Deudor" }, { k: "dni", t: "DNI" },
     { k: "telefono", t: "Teléfono" }, { k: "duracion", t: "Duración" }, { k: "tipif", t: "Tipificación" },
     { k: "parametro", t: "Parámetro de análisis" }, { k: "calificacion", t: "Calificación" }, { k: "cumplimiento", t: "% cumplimiento" },
-    { k: "temasCumplidos", t: "Temas cumplidos" }, { k: "temasNoCumplidos", t: "Temas no cumplidos" },
+    { k: "temasCumplidos", t: "Atributos cumplidos" }, { k: "temasNoCumplidos", t: "Atributos no cumplidos" },
     { k: "justificacion", t: "Justificación" }, { k: "recomendacion", t: "Recomendación" },
     { k: "grabacion", t: "Grabación" }, { k: "analizadoPor", t: "Analizado por" }, { k: "analizadoEn", t: "Fecha de análisis" }
   ];

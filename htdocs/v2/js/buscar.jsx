@@ -139,13 +139,16 @@
   function DesplegableMulti(props) { // {id, items:[{key,label,count}], seleccion:[key], onChange, todos, vacio}
     var stA = useState(false); var abierto = stA[0], setAbierto = stA[1];
     var stQ = useState(""); var q = stQ[0], setQ = stQ[1];
+    var stPos = useState(null); var pos = stPos[0], setPos = stPos[1];   // props.flotante: posición fija del panel
     var cajaRef = useRef(null);
     useEffect(function () {
       if (!abierto) return;
       var fuera = function (e) { if (cajaRef.current && !cajaRef.current.contains(e.target)) setAbierto(false); };
       var esc = function (e) { if (e.key === "Escape") setAbierto(false); };
-      document.addEventListener("mousedown", fuera); document.addEventListener("keydown", esc);
-      return function () { document.removeEventListener("mousedown", fuera); document.removeEventListener("keydown", esc); };
+      // Flotante: si se scrollea la página (no la lista), se cierra para no quedar desfasado.
+      var scroll = function (e) { if (props.flotante && !(cajaRef.current && cajaRef.current.contains(e.target))) setAbierto(false); };
+      document.addEventListener("mousedown", fuera); document.addEventListener("keydown", esc); window.addEventListener("scroll", scroll, true);
+      return function () { document.removeEventListener("mousedown", fuera); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", scroll, true); };
     }, [abierto]);
     var sel = props.seleccion || [], items = props.items || [];
     var etiquetaDe = function (k) { var it = items.filter(function (x) { return x.key === k; })[0]; return it ? it.label : k; };
@@ -158,13 +161,22 @@
     var visibles = qn ? items.filter(function (it) { return String(it.label).toLowerCase().indexOf(qn) >= 0; }) : items;
     return <div ref={cajaRef} style={{ position: "relative", marginTop: 6 }}>
       <button type="button" id={props.id} aria-haspopup="listbox" aria-expanded={abierto} disabled={!items.length || props.cargando}
-        onClick={function () { setAbierto(!abierto); }}
+        onClick={function () {
+          if (!abierto && props.flotante && cajaRef.current) {
+            var rc = cajaRef.current.getBoundingClientRect(), ancho = Math.max(rc.width, 260);
+            var izq = Math.min(rc.left, window.innerWidth - ancho - 8);
+            setPos({ left: Math.max(8, izq), top: rc.bottom + 4, width: ancho, maxH: Math.max(160, window.innerHeight - rc.bottom - 24) });
+          }
+          setAbierto(!abierto);
+        }}
         style={Object.assign({}, V2.estiloInput, { width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: items.length ? "pointer" : "default", textAlign: "left", font: "inherit", fontSize: 13 })}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: sel.length ? 600 : 400 }}>{texto}</span>
         <span aria-hidden="true" style={{ fontSize: 10, color: V2.C.muted }}>{abierto ? "▲" : "▼"}</span>
       </button>
       {abierto && <div role="listbox" aria-multiselectable="true"
-        style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "calc(100% + 4px)", background: V2.C.white, border: "1px solid " + V2.C.border, borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,.12)", padding: 8 }}>
+        style={{ position: props.flotante && pos ? "fixed" : "absolute", zIndex: 60,
+          left: props.flotante && pos ? pos.left : 0, right: props.flotante && pos ? "auto" : 0, width: props.flotante && pos ? pos.width : "auto",
+          top: props.flotante && pos ? pos.top : "calc(100% + 4px)", maxHeight: props.flotante && pos ? pos.maxH : "none", overflowY: props.flotante && pos ? "auto" : "visible", background: V2.C.white, border: "1px solid " + V2.C.border, borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,.12)", padding: 8 }}>
         {props.buscador && <input autoFocus aria-label={props.buscador} placeholder={props.buscador} value={q} onChange={function (e) { setQ(e.target.value); }}
           style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", marginBottom: 6 })} />}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginBottom: 6 }}>
@@ -493,7 +505,7 @@
     var clientesConParam = []; deCliente.forEach(function (p) { if (clientesConParam.indexOf(p.cliente) < 0) clientesConParam.push(p.cliente); });
     var elegido = lista.filter(function (p) { return p.id === props.eleccion; })[0];
     var predeterminadoTexto = n === 1 ? ("Predeterminado de " + (filas[0].cliente || "su cliente")) : "Predeterminado de cada cliente";
-    var desc = function (p) { var t = p.temas ? V2.temasValidos(p.temas) : []; return t.length ? (t.length + " temas: " + t.map(function (x) { return x.tema; }).join(" · ")) : "Solo texto (sin tabla de temas)"; };
+    var desc = function (p) { var t = p.temas ? V2.temasValidos(p.temas) : []; return t.length ? (t.length + " atributos: " + t.map(function (x) { return x.tema; }).join(" · ")) : "Solo texto (sin tabla de temas)"; };
 
     return <V2.Modal titulo={n === 1 ? "Analizar llamada" : ("Analizar " + n + " llamadas")} onCerrar={props.onCerrar} ancho={640}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -530,7 +542,7 @@
           <textarea id="buscar-prompt-medida" aria-label="Qué revisar en el análisis a medida" value={props.promptMedida} onChange={function (e) { props.setPromptMedida(e.target.value); }} rows={6} autoFocus
             placeholder={"Ejemplo: Revisá si el gestor ofreció el plan de 6 cuotas sin interés y si confirmó el mail del titular."}
             style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
-          <div className="v2-sub">La IA lo separa en temas, marca cumple / no cumple y se califica igual. El texto queda guardado en este navegador.</div>
+          <div className="v2-sub">La IA lo separa en atributos, marca cumple / no cumple y se califica igual. El texto queda guardado en este navegador.</div>
         </div>}
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid " + V2.C.border, paddingTop: 12, marginTop: 2 }}>
@@ -554,7 +566,7 @@
     var colorNota = function (n) { return n === 3 ? { bg: V2.C.okBg, fg: V2.C.ok } : n === 2 ? { bg: V2.C.warnBg, fg: V2.C.warn } : { bg: V2.C.dangerBg, fg: V2.C.danger }; };
     var colorPuntaje = function (p) { return p >= 80 ? { bg: V2.C.okBg, fg: V2.C.ok } : p >= 70 ? { bg: V2.C.warnBg, fg: V2.C.warn } : { bg: V2.C.dangerBg, fg: V2.C.danger }; };
     return <div className="v2-tabla-caja"><table className="v2-tabla v2-tarjetas">
-      <thead><tr><th>{binario ? "Tema" : "Criterio"}</th><th>Peso</th><th>{binario ? "Resultado" : "Nota"}</th><th>Comentario / evidencia</th></tr></thead>
+      <thead><tr><th>{binario ? "Atributo" : "Criterio"}</th><th>{binario ? "% pond." : "Peso"}</th><th>{binario ? "Resultado" : "Nota"}</th><th>Comentario / evidencia</th></tr></thead>
       <tbody>
         {cr.map(function (c, i) {
           if (c && c.aplica === false) return <tr key={i}>
@@ -597,7 +609,7 @@
     linea("DASA · Calidad de audios · Detalle de la calificación");
     linea("======================================================");
     if (r.es_valida === false) linea("Calificación: NO APTA (" + ((an.motivo_invalida || an.motivo) || "sin motivo") + ")");
-    else linea("Calificación: " + nombreNivel(s) + (s !== null ? (" (" + Math.round(s) + "% de cumplimiento de los temas)") : ""));
+    else linea("Calificación: " + nombreNivel(s) + (s !== null ? (" (" + Math.round(s) + "% de cumplimiento de los atributos)") : ""));
     linea("Análisis: " + (r.metodoTitulo || "—") + " · " + V2.fmtFecha(r.analizadoEn) + (r.analizadoPor ? (" · por " + r.analizadoPor) : ""));
     linea();
     linea("LLAMADA");
@@ -613,7 +625,7 @@
     linea();
     if (an.analisis) { linea("POR QUÉ ESTA CALIFICACIÓN"); linea("  " + an.analisis); linea(); }
     if (cr.length) {
-      linea(bin ? "TEMAS REVISADOS" : "CRITERIOS");
+      linea(bin ? "ATRIBUTOS REVISADOS" : "CRITERIOS");
       cr.forEach(function (c) {
         if (!c) return;
         var nom = c.nombre || c.criterio || "—";
@@ -681,7 +693,7 @@
     var an = r.analisis || {};
     var s = typeof r.score === "number" ? r.score : null;
     var formula = an.escala === "1-3" ? "Score = Σ peso × nota/3 ÷ Σ peso de los que aplican"
-      : esBinario(an) ? "Cumplimiento = Σ peso de los temas cumplidos ÷ Σ peso de todos los temas"
+      : esBinario(an) ? "Cumplimiento = Σ ponderación de los atributos cumplidos ÷ Σ ponderación de todos"
       : "Score = promedio ponderado de puntajes (0-100) de los criterios que aplican";
     var fechaAn = r.analizadoEn ? String(r.analizadoEn).slice(0, 10).split("-").reverse().join("/") : "—";
     var dato = function (etiqueta, valor) { return <div><span className="v2-sub" style={{ textTransform: "uppercase", letterSpacing: ".06em" }}>{etiqueta}</span>{valor}</div>; };
@@ -689,7 +701,7 @@
       <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
         <span className="v2-num" style={{ fontSize: 30, fontWeight: 500, color: colorScore(s) }}>{s !== null ? (Math.round(s) + "%") : "—"}</span>
         <div>
-          <div style={{ fontWeight: 700, color: colorScore(s) }}>{s !== null ? nombreNivel(s) : "Sin calificación"}<span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>{s !== null ? (esBinario(an) ? " · cumplimiento de los temas" : " · puntaje") : ""}</span></div>
+          <div style={{ fontWeight: 700, color: colorScore(s) }}>{s !== null ? nombreNivel(s) : "Sin calificación"}<span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>{s !== null ? (esBinario(an) ? " · cumplimiento de los atributos" : " · puntaje") : ""}</span></div>
           <span className="v2-sub">{r.metodoTitulo || "—"} · analizado el {fechaAn}{r.analizadoPor ? (" por " + r.analizadoPor) : ""}</span>
         </div>
         {props.lista && props.lista.length > 1 && props.onElegir && <label style={{ marginLeft: "auto", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
@@ -888,10 +900,15 @@
         p = par.lista.filter(function (x) { return x.id === modo; })[0];
         if (!p || !String(p.prompt || "").trim()) return { falta: "El parámetro elegido ya no existe" };
       }
-      if (p) return { id: "param-" + p.id, titulo: p.nombre, prompt: p.prompt, cliente: fila.cliente, modo: "parametro", parametroId: p.id };
+      if (p) {
+        // Atributos con "categoría que aplica": solo van los de la tipificación de esta llamada.
+        var pl = V2.promptParaLlamada(p, fila.tipif);
+        if (!pl.prompt) return { falta: "Ningún atributo de “" + p.nombre + "” aplica a " + (fila.tipif || "esta tipificación"), ayuda: "Revisá la columna “Categoría que aplica” del parámetro." };
+        return { id: "param-" + p.id, titulo: p.nombre, prompt: pl.prompt, cliente: fila.cliente, modo: "parametro", parametroId: p.id };
+      }
       if (modo === MODO_MEDIDA) {
         if (!promptMedida.trim()) return { falta: "Falta el prompt a medida" };
-        var pm = promptMedida.trim() + "\n\nSepará lo pedido en temas concretos y devolvé un criterio por tema (peso 1 salvo que se indique otro), con puntaje 100 si el gestor lo cumple y 0 si no lo cumple. En 'comentario' justificá citando lo que se dijo en la llamada.";
+        var pm = promptMedida.trim() + "\n\nSepará lo pedido en atributos concretos y devolvé un criterio por atributo (peso 1 salvo que se indique otro), con puntaje 100 si el gestor lo cumple y 0 si no lo cumple. En 'comentario' justificá citando lo que se dijo en la llamada.";
         return { id: "medida-" + V2.hashTexto(promptMedida.trim()), titulo: "A medida", prompt: pm, cliente: fila.cliente, modo: "medida" };
       }
       return { falta: "Elegí el tipo de análisis" };
@@ -1136,6 +1153,7 @@
     </div>;
   }
 
-  V2.ModalScore = ModalScore;   // lo reusa Control interno (control.jsx)
+  V2.ModalScore = ModalScore;
+  V2.DesplegableMulti = DesplegableMulti;   // lo usa Parámetros de Análisis (columna "Categoría que aplica")   // lo reusa Control interno (control.jsx)
   V2.registrar({ id: "buscar", titulo: "Buscar y analizar", grupo: "Calidad de audios", icono: "🔎", orden: 1, componente: PantallaBuscar });
 })();

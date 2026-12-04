@@ -23,16 +23,29 @@
     return V2.fmtFecha(s) + (s.length >= 16 ? (" " + s.slice(11, 16)) : "");
   }
 
+  // Atributos de ejemplo (suman 100 % de ponderación).
   var TEMAS_EJEMPLO = [
-    { tema: "Saludo y presentación", detalle: "Se presenta con nombre y dice que llama de DASA en representación del cliente.", peso: 1 },
-    { tema: "Validación de identidad", detalle: "Confirma que habla con el titular (nombre completo o DNI) antes de hablar de la deuda.", peso: 1 },
-    { tema: "Información de la deuda", detalle: "Informa monto y antigüedad de la deuda de forma clara.", peso: 1 },
-    { tema: "Propuesta de pago", detalle: "Ofrece al menos una alternativa de pago concreta (plan, quita o fecha).", peso: 1 },
-    { tema: "Cierre con compromiso", detalle: "Cierra con fecha y monto del pago confirmados por el titular.", peso: 1 },
-    { tema: "Trato cordial", detalle: "Mantiene un tono respetuoso, sin amenazas ni presión indebida.", peso: 1 }
+    { tema: "Saludo y presentación", detalle: "Se presenta con nombre y dice que llama de DASA en representación del cliente.", puntos: "Nombre del gestor\nNombre de DASA\nCliente al que representa", peso: 10 },
+    { tema: "Validación de identidad", detalle: "Confirma que habla con el titular antes de hablar de la deuda.", puntos: "Nombre completo o DNI del titular", peso: 20 },
+    { tema: "Información de la deuda", detalle: "Informa la deuda de forma clara.", puntos: "Monto\nAntigüedad o días de atraso", peso: 20 },
+    { tema: "Propuesta de pago", detalle: "Ofrece al menos una alternativa de pago concreta.", puntos: "Plan, quita o fecha de pago", peso: 25 },
+    { tema: "Cierre con compromiso", detalle: "Cierra con el compromiso confirmado por el titular.", puntos: "Fecha de pago\nMonto\nConfirmación del titular", peso: 15 },
+    { tema: "Trato cordial", detalle: "Mantiene un tono respetuoso, sin amenazas ni presión indebida.", puntos: "", peso: 10 }
   ];
-  function temaVacio() { return { tema: "", detalle: "", peso: 1 }; }
-  function copiaTemas(t) { return (t || []).map(function (x) { return { tema: x.tema || "", detalle: x.detalle || "", peso: parseInt(x.peso, 10) > 0 ? parseInt(x.peso, 10) : 1 }; }); }
+  function temaVacio() { return { tema: "", detalle: "", puntos: "", peso: 0, categorias: [] }; }
+  function copiaTemas(t) {
+    return (t || []).map(function (x) {
+      return { tema: x.tema || "", detalle: x.detalle || "", puntos: x.puntos || "", peso: parseInt(x.peso, 10) > 0 ? parseInt(x.peso, 10) : 0,
+        categorias: Array.isArray(x.categorias) ? x.categorias.slice() : [] };
+    });
+  }
+  // Reparte 100 % en partes iguales (el resto, a los primeros).
+  function repartir(temas) {
+    var val = temas.filter(function (t) { return String(t.tema || "").trim(); }), n = val.length;
+    if (!n) return temas;
+    var base = Math.floor(100 / n), resto = 100 - base * n, k = 0;
+    return temas.map(function (t) { if (!String(t.tema || "").trim()) return t; var pz = base + (k < resto ? 1 : 0); k++; return Object.assign({}, t, { peso: pz }); });
+  }
 
   // Estado inicial del editor. Docs viejos (solo prompt): el prompt pasa al contexto y la tabla arranca vacía.
   function inicialDe(p) {
@@ -56,7 +69,29 @@
     var stM = useState(null); var msg = stM[0], setMsg = stM[1];
 
     var validos = V2.temasValidos(temas);
-    var pesoTotal = validos.reduce(function (a, t) { return a + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 1); }, 0);
+    var pesoTotal = validos.reduce(function (a, t) { return a + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 0); }, 0);
+    var sinPeso = validos.filter(function (t) { return !(parseInt(t.peso, 10) > 0); }).length;
+    // Tipificaciones (categorías) de las carteras del cliente, últimos 90 días: opciones de "Categoría que aplica".
+    var stTip = useState({ lista: [], cargando: true }); var tipifs = stTip[0], setTipifs = stTip[1];
+    useEffect(function () {
+      var vivo = true;
+      var cat = props.catalogo || [];
+      var crms = [];
+      cat.forEach(function (c) { if (tipo === "dasa" || c.cliente === cliente) (c.carteras || []).forEach(function (ct) { crms.push(ct.crm); }); });
+      if (tipo === "cliente" && !cliente) { setTipifs({ lista: [], cargando: false }); return; }
+      setTipifs({ lista: [], cargando: true });
+      var d = new Date(); d.setDate(d.getDate() - 90);
+      var desde = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+      V2.api(V2.config.api.catalogo, { accion: "tipificaciones", crms: crms, desde: desde, hasta: V2.hoy() }, 60000)
+        .then(function (r) { if (vivo) setTipifs({ lista: (r.tipificaciones || []).map(function (x) { return x.tipif; }), cargando: false }); })
+        .catch(function (e) { if (vivo) setTipifs({ lista: [], cargando: false, error: (e && e.message) || "error" }); });
+      return function () { vivo = false; };
+    }, [tipo, cliente]);
+    var opcionesCategoria = function (sel) {
+      var l = tipifs.lista.slice();
+      (sel || []).forEach(function (c) { if (l.indexOf(c) < 0) l.push(c); });   // las ya elegidas aunque no aparezcan en los últimos 90 días
+      return l.map(function (c) { return { key: c, label: c }; });
+    };
     var nombreFinal = nombre.trim() || (tipo === "dasa" ? "Parámetro DASA" : ("Parámetro " + cliente));
     var promptFinal = V2.armarPromptCliente(tipo === "dasa" ? "" : cliente, temas, contexto);
     // Otros parámetros del mismo cliente (para avisar qué pasa con el predeterminado)
@@ -64,19 +99,19 @@
     var predActual = hermanos.filter(function (x) { return x.predeterminado; })[0];
 
     var cambiarTema = function (i, patch) { setMsg(null); setTemas(temas.map(function (t, k) { return k === i ? Object.assign({}, t, patch) : t; })); };
-    var quitarTema = function (i) { setMsg(null); var n = temas.filter(function (t, k) { return k !== i; }); setTemas(n.length ? n : [temaVacio()]); };
-    var moverTema = function (i, d) { var j = i + d; if (j < 0 || j >= temas.length) return; var n = temas.slice(); var x = n[i]; n[i] = n[j]; n[j] = x; setTemas(n); };
 
     var cargarDeMetodo = function (id) {
       var m = props.metodos.filter(function (x) { return x.id === id; })[0];
       if (!m) return;
       setContexto(m.prompt || "");
-      setMsg({ tipo: "info", texto: "Se copió el texto de “" + m.titulo + "” en el contexto. Pasá a la tabla los temas que tenga y tocá Guardar." });
+      setMsg({ tipo: "info", texto: "Se copió el texto de “" + m.titulo + "” en el contexto. Pasá a la tabla los atributos que tenga y tocá Guardar." });
     };
 
     var guardar = function () {
       if (tipo === "cliente" && !cliente) { setMsg({ tipo: "error", texto: "Elegí el cliente." }); return; }
-      if (!validos.length) { setMsg({ tipo: "error", texto: "Cargá al menos un tema para revisar en la llamada." }); return; }
+      if (!validos.length) { setMsg({ tipo: "error", texto: "Cargá al menos un atributo para revisar en la llamada." }); return; }
+      if (sinPeso) { setMsg({ tipo: "error", texto: "Cada atributo necesita un % de ponderación mayor a 0." }); return; }
+      if (pesoTotal !== 100) { setMsg({ tipo: "error", texto: "La ponderación tiene que sumar 100 % (ahora suma " + pesoTotal + " %). Podés usar “Repartir en partes iguales”." }); return; }
       var dup = (props.lista || []).some(function (x) { return (!p || x.id !== p.id) && x.nombre.trim().toLowerCase() === nombreFinal.toLowerCase() && x.tipo === tipo && x.cliente === (tipo === "dasa" ? "" : cliente); });
       if (dup) { setMsg({ tipo: "error", texto: "Ya hay un parámetro “" + nombreFinal + "” " + (tipo === "dasa" ? "de DASA" : ("para " + cliente)) + ". Usá otro nombre." }); return; }
       setGuardando(true); setMsg(null);
@@ -90,7 +125,7 @@
       // Un solo predeterminado por cliente: se desmarcan los demás.
       if (esPred) hermanos.filter(function (x) { return x.predeterminado; }).forEach(function (x) { batch.update(col.doc(x.id), { predeterminado: false }); });
       batch.commit()
-        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " temas)." }); })
+        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos)." }); })
         .catch(function (e) { setGuardando(false); setMsg({ tipo: "error", texto: "No se pudo guardar: " + ((e && e.message) || e) }); });
     };
 
@@ -132,30 +167,42 @@
         </label>}
 
         <div className="v2-sub" style={{ marginBottom: 10, lineHeight: 1.5 }}>
-          <b>Temas a revisar:</b> lo que la IA verifica en cada llamada. Cada tema se marca como cumplido o no; el % de cumplimiento define la calificación
+          <b>Atributos a revisar:</b> lo que la IA verifica en cada llamada. Cada atributo se marca como cumplido o no; el % de cumplimiento (según la ponderación) define la calificación
           (<a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a>).
+          Si un atributo tiene <b>categoría que aplica</b>, solo se revisa en las llamadas con esas tipificaciones.
         </div>
         <div className="v2-tabla-caja" style={{ marginBottom: 8 }}>
-          <table className="v2-tabla" style={{ minWidth: 560 }}>
+          <table className="v2-tabla" style={{ minWidth: 960 }}>
             <thead><tr>
               <th style={{ width: 28 }}>#</th>
-              <th style={{ width: "28%" }}>Tema</th>
-              <th>Qué revisar en el audio</th>
-              <th style={{ width: 70 }} title="Cuánto cuenta este tema en el %. Si todos valen igual, dejá 1.">Peso</th>
-              <th style={{ width: 92 }}></th>
+              <th style={{ width: "18%" }}>Atributo</th>
+              <th style={{ width: "24%" }}>Criterio de evaluación</th>
+              <th style={{ width: "22%" }}>Puntos a verificar</th>
+              <th style={{ width: 96 }} title="Cuánto cuenta este atributo en el %. Entre todos tienen que sumar 100 %.">% ponderación</th>
+              <th style={{ width: "20%" }}>Categoría que aplica</th>
             </tr></thead>
             <tbody>
               {temas.map(function (t, i) {
                 return <tr key={i}>
                   <td style={celda} className="v2-num">{i + 1}</td>
-                  <td style={celda}><input aria-label={"Tema " + (i + 1)} value={t.tema} placeholder="Ej: Validación de identidad" onChange={function (e) { cambiarTema(i, { tema: e.target.value }); }} style={input} /></td>
-                  <td style={celda}><textarea aria-label={"Qué revisar, tema " + (i + 1)} value={t.detalle} rows={2} placeholder="Ej: Confirma DNI o nombre completo del titular antes de hablar de la deuda."
+                  <td style={celda}><input aria-label={"Atributo " + (i + 1)} value={t.tema} placeholder="Ej: Validación de identidad" onChange={function (e) { cambiarTema(i, { tema: e.target.value }); }} style={input} /></td>
+                  <td style={celda}><textarea aria-label={"Criterio de evaluación, atributo " + (i + 1)} value={t.detalle} rows={2} placeholder="Ej: Confirma que habla con el titular antes de hablar de la deuda."
                     onChange={function (e) { cambiarTema(i, { detalle: e.target.value }); }} style={Object.assign({}, input, { resize: "vertical", lineHeight: 1.4 })} /></td>
-                  <td style={celda}><input aria-label={"Peso, tema " + (i + 1)} type="number" min="1" max="100" value={t.peso} onChange={function (e) { cambiarTema(i, { peso: Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)) }); }} style={input} /></td>
-                  <td style={Object.assign({}, celda, { whiteSpace: "nowrap" })}>
-                    <V2.Boton tipo="link" chico title="Subir" disabled={i === 0} onClick={function () { moverTema(i, -1); }}>↑</V2.Boton>
-                    <V2.Boton tipo="link" chico title="Bajar" disabled={i === temas.length - 1} onClick={function () { moverTema(i, 1); }}>↓</V2.Boton>
-                    <V2.Boton tipo="link" chico title="Quitar tema" onClick={function () { quitarTema(i); }}>✕</V2.Boton>
+                  <td style={celda}><textarea aria-label={"Puntos a verificar, atributo " + (i + 1)} value={t.puntos || ""} rows={2} placeholder={"Uno por línea. Ej:\nNombre completo\nDNI"}
+                    onChange={function (e) { cambiarTema(i, { puntos: e.target.value }); }} style={Object.assign({}, input, { resize: "vertical", lineHeight: 1.4 })} /></td>
+                  <td style={celda}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input aria-label={"% de ponderación, atributo " + (i + 1)} type="number" min="0" max="100" value={t.peso || ""} placeholder="0"
+                        onChange={function (e) { cambiarTema(i, { peso: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) }); }} style={Object.assign({}, input, { textAlign: "right" })} />
+                      <span className="v2-sub" style={{ display: "inline" }}>%</span>
+                    </span>
+                  </td>
+                  <td style={celda}>
+                    {V2.DesplegableMulti
+                      ? <V2.DesplegableMulti id={"param-cat-" + i} flotante items={opcionesCategoria(t.categorias)} seleccion={t.categorias || []}
+                          todos="Todas las categorías" vacio={tipifs.error ? "No se pudieron cargar" : "Sin categorías"} cargando={tipifs.cargando}
+                          buscador="Buscar tipificación…" onChange={function (n) { cambiarTema(i, { categorias: n }); }} />
+                      : <span className="v2-sub">—</span>}
                   </td>
                 </tr>;
               })}
@@ -163,9 +210,12 @@
           </table>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
-          <V2.Boton tipo="secundario" chico onClick={function () { setTemas(temas.concat([temaVacio()])); }}>+ Agregar tema</V2.Boton>
-          {!validos.length && <V2.Boton tipo="secundario" chico onClick={function () { setTemas(copiaTemas(TEMAS_EJEMPLO)); setMsg({ tipo: "info", texto: "Se cargaron temas de ejemplo. Adaptalos y tocá Guardar." }); }}>Cargar temas de ejemplo</V2.Boton>}
-          <span className="v2-sub">{validos.length} tema{validos.length === 1 ? "" : "s"}{validos.length ? (" · cada uno vale " + (pesoTotal === validos.length ? "lo mismo" : "según su peso (total " + pesoTotal + ")")) : ""}</span>
+          <V2.Boton tipo="secundario" chico onClick={function () { setTemas(temas.concat([temaVacio()])); }}>+ Agregar atributo</V2.Boton>
+          {!validos.length && <V2.Boton tipo="secundario" chico onClick={function () { setTemas(copiaTemas(TEMAS_EJEMPLO)); setMsg({ tipo: "info", texto: "Se cargaron atributos de ejemplo. Adaptalos y tocá Guardar." }); }}>Cargar atributos de ejemplo</V2.Boton>}
+          {validos.length > 0 && pesoTotal !== 100 && <V2.Boton tipo="secundario" chico onClick={function () { setMsg(null); setTemas(repartir(temas)); }}>Repartir en partes iguales</V2.Boton>}
+          <span className="v2-num" style={{ fontSize: 13, fontWeight: 700, color: pesoTotal === 100 ? V2.C.ok : V2.C.warn }}>Ponderación total: {pesoTotal} %{pesoTotal === 100 ? " ✓" : " (tiene que sumar 100 %)"}</span>
+          <span className="v2-sub">{validos.length} atributo{validos.length === 1 ? "" : "s"} · Para quitar uno, borrá su nombre.</span>
+          {tipifs.error && <span style={{ fontSize: 12, color: V2.C.danger }}>No se pudieron cargar las categorías ({tipifs.error}).</span>}
         </div>
 
         <label htmlFor="param-contexto" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Contexto para afinar el análisis</label>
@@ -191,7 +241,7 @@
           <V2.Boton tipo="secundario" onClick={function () { props.onVolver(null); }}>Cancelar</V2.Boton>
           {p && p.actualizadoEn && <span className="v2-sub" style={{ marginLeft: "auto" }}>Última modificación: {fmtFechaHora(p.actualizadoEn)} · {p.actualizadoPor || "—"}</span>}
         </div>
-        {p && p.prompt && !p.temas && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este parámetro tenía solo un prompt de texto: quedó en el contexto. Cargá los temas en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
+        {p && p.prompt && !p.temas && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este parámetro tenía solo un prompt de texto: quedó en el contexto. Cargá los atributos en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
         {msg && <div style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
       </V2.Tarjeta>
     </div>;
@@ -203,13 +253,14 @@
     var stC = useState(null); var clientes = stC[0], setClientes = stC[1];
     var stMe = useState([]); var metodos = stMe[0], setMetodos = stMe[1];
     var stEd = useState(null); var editando = stEd[0], setEditando = stEd[1];   // null | {parametro|null}
+    var stCat = useState([]); var catalogo = stCat[0], setCatalogo = stCat[1];   // [{cliente, carteras:[{crm,nombre}]}]
     var stF = useState(""); var filtro = stF[0], setFiltro = stF[1];             // "" | "dasa" | <cliente>
     var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];      // id a confirmar
     var stMsg = useState(null); var msg = stMsg[0], setMsg = stMsg[1];
 
     useEffect(function () {
       V2.api(V2.config.api.catalogo, { accion: "clientes" })
-        .then(function (d) { var l = (d.clientes || []).map(function (c) { return c.cliente; }); setClientes(l.length ? l : CLIENTES_RESPALDO); })
+        .then(function (d) { setCatalogo(d.clientes || []); var l = (d.clientes || []).map(function (c) { return c.cliente; }); setClientes(l.length ? l : CLIENTES_RESPALDO); })
         .catch(function () { setClientes(CLIENTES_RESPALDO); });
       V2.db.collection(V2.config.col.metodos).get()
         .then(function (sn) { setMetodos(sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).filter(function (m) { return m.prompt; })
@@ -223,7 +274,7 @@
     var todosClientes = clientes.slice();
     lista.forEach(function (p) { if (p.cliente && todosClientes.indexOf(p.cliente) < 0) todosClientes.push(p.cliente); });
 
-    if (editando) return <EditorParametro parametro={editando.parametro} lista={lista} clientes={todosClientes} metodos={metodos}
+    if (editando) return <EditorParametro parametro={editando.parametro} lista={lista} clientes={todosClientes} catalogo={catalogo} metodos={metodos}
       onVolver={function (m) { setEditando(null); setMsg(m); }} />;
 
     var visibles = lista.filter(function (p) { return !filtro || (filtro === "dasa" ? p.tipo === "dasa" : p.cliente === filtro); });
@@ -266,12 +317,12 @@
 
       {!lista.length ? <div className="v2-tarjeta" style={{ textAlign: "center", padding: "36px 20px" }}>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>Todavía no hay parámetros</div>
-          <div className="v2-sub" style={{ marginBottom: 14 }}>Creá uno por cliente o uno general de DASA con los temas que la IA tiene que revisar.</div>
+          <div className="v2-sub" style={{ marginBottom: 14 }}>Creá uno por cliente o uno general de DASA con los atributos que la IA tiene que revisar.</div>
           <V2.Boton onClick={function () { setEditando({ parametro: null }); }}>+ Nuevo parámetro</V2.Boton>
         </div>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Parámetro</th><th>Definido por</th><th>Temas</th><th>Última modificación</th><th><span className="v2-sub" style={{ display: "none" }}>Eliminar</span></th></tr></thead>
+            <thead><tr><th>Parámetro</th><th>Definido por</th><th>Atributos</th><th>Última modificación</th><th><span className="v2-sub" style={{ display: "none" }}>Eliminar</span></th></tr></thead>
             <tbody>
               {visibles.map(function (p) {
                 var nTemas = p.temas ? V2.temasValidos(p.temas).length : 0;
@@ -282,7 +333,7 @@
                     <td><div style={{ fontWeight: 700 }}>{p.nombre}</div>
                       {p.tipo === "cliente" && p.predeterminado && <span className="v2-sub">Predeterminado para {p.cliente}</span>}</td>
                     <td data-label="Definido por">{p.tipo === "dasa" ? <V2.Chip color={V2.C.info}>DASA</V2.Chip> : <V2.Chip>{p.cliente}</V2.Chip>}</td>
-                    <td data-label="Temas" className="v2-num">{nTemas ? nTemas : <span style={{ color: V2.C.warn }}>Solo texto</span>}</td>
+                    <td data-label="Atributos" className="v2-num">{nTemas ? nTemas : <span style={{ color: V2.C.warn }}>Solo texto</span>}</td>
                     <td data-label="Modificado">{fmtFechaHora(p.actualizadoEn)}<span className="v2-sub">{p.actualizadoPor || "—"}</span></td>
                     <td style={{ width: 48, textAlign: "right" }}>
                       <button type="button" className="v2p-basurero" title={"Eliminar " + p.nombre} aria-label={"Eliminar " + p.nombre}

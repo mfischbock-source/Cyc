@@ -67,7 +67,7 @@
     return <div style={{ maxWidth: 820 }}>
       <V2.Tarjeta titulo="Escala de calificación">
         <div className="v2-sub" style={{ marginBottom: 12, lineHeight: 1.5 }}>
-          Al analizar una llamada, la IA marca qué temas del parámetro de su cliente se cumplieron. El <b>% de cumplimiento</b> (ponderado por el peso de cada tema)
+          Al analizar una llamada, la IA marca qué atributos del parámetro se cumplieron. El <b>% de cumplimiento</b> (según el % de ponderación de cada tema)
           define la calificación según estos niveles. Cada nivel va desde su % hasta el siguiente.
         </div>
 
@@ -115,7 +115,7 @@
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 13, flexWrap: "wrap" }}>
             <label htmlFor="cal-prueba">Probar: una llamada que cumple el</label>
             <input id="cal-prueba" type="number" min="0" max="100" value={prueba} onChange={function (e) { setPrueba(Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0))); }} style={Object.assign({}, V2.estiloInput, { width: 70 })} />
-            <span>% de los temas queda</span>
+            <span>% de los atributos queda</span>
             {resPrueba && <V2.Chip color={resPrueba.color}>{resPrueba.nombre}</V2.Chip>}
           </div>
         </div>}

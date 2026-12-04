@@ -99,20 +99,46 @@ V2.slugCliente = function (cliente) {
 V2.temasValidos = function (temas) {
   return (temas || []).filter(function (t) { return t && String(t.tema || "").trim(); });
 };
+// Cada atributo: {tema (= atributo), detalle (= criterio de evaluación), puntos (puntos a verificar),
+// peso (% de ponderación), categorias: [tipificaciones a las que aplica; vacío = a todas]}.
 V2.armarPromptCliente = function (cliente, temas, contexto) {
   var lista = V2.temasValidos(temas);
   var txt = "Sos auditor de calidad de un call center de cobranzas. " + (cliente ? ("Cliente: " + cliente + ".") : "Parámetro general de DASA: aplica a cualquier cliente (el cliente de la llamada se indica aparte).") + "\n\n";
   if (String(contexto || "").trim()) txt += "CONTEXTO DEL CLIENTE Y CRITERIOS PARA AFINAR EL ANÁLISIS:\n" + String(contexto).trim() + "\n\n";
   if (lista.length) {
-    txt += "TEMAS QUE HAY QUE REVISAR EN LA LLAMADA (devolvé un criterio por tema, con este mismo nombre y peso, en este orden):\n";
+    txt += "ATRIBUTOS QUE HAY QUE REVISAR EN LA LLAMADA (devolvé un criterio por atributo, con este mismo nombre, en este orden, y en 'peso' el % de ponderación indicado):\n";
     lista.forEach(function (t, i) {
-      txt += (i + 1) + ". " + String(t.tema).trim() + (String(t.detalle || "").trim() ? (": " + String(t.detalle).trim()) : "") + " (peso " + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 1) + ")\n";
+      var det = String(t.detalle || "").trim(), pts = String(t.puntos || "").trim();
+      txt += (i + 1) + ". " + String(t.tema).trim()
+        + (det ? (": " + det) : "")
+        + (pts ? (" Puntos a verificar: " + pts.replace(/\s*\n\s*/g, "; ") + ".") : "")
+        + " (ponderación " + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 1) + "%)\n";
     });
-    txt += "\nPara cada tema: puntaje 100 si el gestor lo cumple y 0 si no lo cumple (no uses valores intermedios). "
+    txt += "\nPara cada atributo: puntaje 100 si el gestor lo cumple y 0 si no lo cumple (no uses valores intermedios). "
       + "En 'comentario' justificá en una oración, citando entre comillas lo que se dijo en la llamada o aclarando qué faltó. "
       + "En 'analisis' resumí en 2-3 oraciones por qué la llamada obtiene ese nivel de cumplimiento.";
   }
   return txt;
+};
+// Normaliza una tipificación para comparar (Neotel a veces devuelve acentos rotos, U+FFFD).
+V2.normTipif = function (t) {
+  return String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f\ufffd]/g, "").replace(/[^A-Z0-9]+/g, " ").trim();
+};
+// Atributos que aplican a una llamada según su tipificación (sin categorías = aplica a todas).
+V2.temasParaTipif = function (temas, tipif) {
+  var nt = V2.normTipif(tipif);
+  return V2.temasValidos(temas).filter(function (t) {
+    var cats = t.categorias || [];
+    if (!cats.length) return true;
+    return cats.some(function (c) { return c === tipif || V2.normTipif(c) === nt; });
+  });
+};
+// Prompt de un parámetro para UNA llamada: si sus atributos tienen categorías, solo van los que
+// aplican a la tipificación de la llamada. Devuelve {prompt, temas} (temas vacío = no aplica ninguno).
+V2.promptParaLlamada = function (p, tipif) {
+  if (!p.temas || !p.temas.some(function (t) { return t && t.categorias && t.categorias.length; })) return { prompt: p.prompt, temas: p.temas || [] };
+  var aplican = V2.temasParaTipif(p.temas, tipif);
+  return { prompt: aplican.length ? V2.armarPromptCliente(p.tipo === "dasa" ? "" : p.cliente, aplican, p.contexto) : "", temas: aplican };
 };
 
 // ── Parámetros de Análisis (colección parametros_cliente) ─────────────────────────────────
