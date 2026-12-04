@@ -14,6 +14,8 @@ var PLACEHOLDERS = [];
 var GRUPOS = ["Calidad de audios", "Capacitación", "Configuración"];
 // La barra muestra solo los grupos; sus pantallas aparecen al tocarlos (03/12/2026).
 // Íconos de línea de un solo color (toman el color del texto), en lugar de emojis de colores (03/12/2026).
+// Pantallas que se muestran con la etiqueta "en desarrollo" en el menú (04/12/2026). Se pueden abrir igual.
+var EN_DESARROLLO = { "control-interno": 1, "cap-cursos": 1, "cap-seguimiento": 1 };
 var ICONO_GRUPO = { "Calidad de audios": "audio", "Capacitación": "capacitacion", "Configuración": "config" };
 var TRAZOS = {
   audio: <g><path d="M3 15v-3a9 9 0 0 1 18 0v3" /><rect x="3" y="15" width="4" height="6" rx="1" /><rect x="17" y="15" width="4" height="6" rx="1" /></g>,
@@ -282,7 +284,9 @@ function Shell(props) {
           {abierto && items.map(function (it) {
             var clase = "v2-nav-item" + (it.id === activo ? " v2-nav-item-activa" : "") + (it.esPlaceholder ? " v2-nav-item-prox" : "");
             return <button key={it.id} type="button" className={clase} style={{ paddingLeft: 26 }} onClick={function () { ir(it.id); }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icono nombre={it.id} />{it.titulo}</span>
+              <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 8 }}><Icono nombre={it.id} />
+                <span>{it.titulo}{!it.esPlaceholder && EN_DESARROLLO[it.id] && <span style={{ display: "block", fontSize: 10, color: "#8fae89", fontWeight: 400, marginTop: 1 }}>en desarrollo</span>}</span>
+              </span>
               {it.esPlaceholder && <span className="v2-nav-item-prox-etq">próximamente</span>}
             </button>;
           })}
