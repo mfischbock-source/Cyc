@@ -295,19 +295,22 @@
   }
 
   // Respuestas corregidas por la IA (resultado y detalle de un intento).
-  function DetalleRespuestas(props) { // {respuestas, tipo}
+  function DetalleRespuestas(props) { // {respuestas, tipo, supervisor}
+    var sup = !!props.supervisor;
     return <div>{(props.respuestas || []).map(function (r, i) {
       return <div key={i} style={{ borderTop: "1px solid " + V2.C.border, padding: "10px 0", fontSize: 13 }}>
         <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
           <b style={{ flex: 1 }}>{i + 1}. {r.preg}</b>
           <b style={{ color: (r.puntaje || 0) >= 6 ? V2.C.green : V2.C.danger, whiteSpace: "nowrap" }}>{String(Math.round((r.puntaje || 0) * 10) / 10).replace(".", ",")}/10</b>
         </div>
-        <div style={{ marginTop: 4, color: V2.C.muted }}>{props.tipo === "audio" ? "Lo que dijiste (transcripción): " : "Tu respuesta: "}<span style={{ color: V2.C.text }}>{r.respuesta || "—"}</span></div>
+        <div style={{ marginTop: 4, color: V2.C.muted }}>{props.tipo === "audio" ? (sup ? "Lo que dijo (transcripción): " : "Lo que dijiste (transcripción): ") : (sup ? "Respuesta del gestor: " : "Tu respuesta: ")}<span style={{ color: V2.C.text }}>{r.respuesta || "—"}</span></div>
         {r.audioUrl && <div style={{ marginTop: 4 }}><audio controls preload="none" src={r.audioUrl} style={{ width: "100%", height: 34 }} /></div>}
-        {r.comentario && <div style={{ marginTop: 4 }}>💬 {r.comentario}</div>}
+        {r.comentario && <div style={{ marginTop: 4 }}>💬 {sup ? <span style={{ color: V2.C.muted }}>Corrección de la IA: </span> : null}{r.comentario}</div>}
       </div>;
     })}</div>;
   }
+
+  V2.DetalleRespuestasExamen = DetalleRespuestas;   // también lo usa el Seguimiento del supervisor (capacitacion.jsx)
 
   // Guarda el resultado en el progreso (mejor nota, intentos, aprobado) y registra el intento.
   function registrarResultado(curso, ex, idx, prog, r, setD) {

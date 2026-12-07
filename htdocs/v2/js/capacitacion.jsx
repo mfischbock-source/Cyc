@@ -168,7 +168,7 @@
     },
     intentos: function () {
       return V2.db.collection(COL.intentos).get().then(function (sn) {
-        return sn.docs.map(function (d) { return d.data(); }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+        return sn.docs.map(function (d) { return Object.assign({ _id: d.id }, d.data()); }).sort(function (a, b) { return String(b.fechaHora || b.fecha).localeCompare(String(a.fechaHora || a.fecha)); });
       });
     }
   };
@@ -184,6 +184,12 @@
     });
   }
 
+  // Fecha y hora de un intento (los viejos solo tienen `fecha`, sin hora).
+  function fechaHoraTexto(it) {
+    var s = String(it.fechaHora || ""), d = s.indexOf("T") > 0 ? new Date(s) : null;
+    if (d && !isNaN(d)) return { fecha: ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear(), hora: ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) };
+    return { fecha: V2.fmtFecha(it.fecha), hora: "—" };
+  }
   function errorTexto(e) {
     var m = String((e && e.message) || e);
     if (/quota|exhausted/i.test(m)) return "Firestore agotó la cuota diaria del plan gratis. Probá mañana o pasá el proyecto a Blaze.";
@@ -597,6 +603,8 @@
     var stRol = useState("todos"); var fRol = stRol[0], setFRol = stRol[1];
     var stEst = useState("todos"); var fEst = stEst[0], setFEst = stEst[1];
     var stDet = useState(null); var detalle = stDet[0], setDetalle = stDet[1];
+    var stTE = useState("todos"); var fTipoEx = stTE[0], setFTipoEx = stTE[1];
+    var stVI = useState(null); var verIntento = stVI[0], setVerIntento = stVI[1];   // intento abierto en el historial
 
     useEffect(function () {
       Promise.all([datos.cursos(), datos.gestores(), datos.progresos(), datos.intentos()]).then(function (r) {
@@ -633,7 +641,8 @@
       return true;
     }).sort(function (a, b) { return a.pct - b.pct; });
     var intF = d.intentos.filter(function (it) {
-      if (q && norm((it.gestorNombre || "") + " " + (it.cursoNombre || "")).indexOf(norm(q)) < 0) return false;
+      if (q && norm((it.gestorNombre || "") + " " + (it.legajo || "") + " " + (it.cursoNombre || "") + " " + (it.examenNombre || "")).indexOf(norm(q)) < 0) return false;
+      if (fTipoEx !== "todos" && (it.tipo || "multiple") !== fTipoEx) return false;
       if (fEst === "aprobados" && it.estado !== "aprobado") return false;
       if (fEst === "reprobados" && it.estado !== "reprobado") return false;
       return true;
@@ -657,7 +666,7 @@
         {tab === "equipo" && <span className="v2-sub" style={{ alignSelf: "center" }}>Avance promedio del equipo: <b>{promedioEquipo}%</b> · {filas.filter(function (f) { return f.estado === "completo"; }).length}/{filas.length} al día</span>}
       </div>
       <div className="v2-tarjeta" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <V2.Campo etiqueta="Buscar"><input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder={tab === "equipo" ? "Gestor o legajo" : "Gestor o curso"} style={V2.estiloInput} /></V2.Campo>
+        <V2.Campo etiqueta="Buscar"><input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder={tab === "equipo" ? "Gestor o legajo" : "Gestor, legajo o material"} style={V2.estiloInput} /></V2.Campo>
         {tab === "equipo" && <V2.Campo etiqueta="Cartera">
           <select value={fCart} onChange={function (e) { setFCart(e.target.value); }} style={V2.estiloInput}>
             <option value="todas">Todas</option>{carteras.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
@@ -665,6 +674,11 @@
         {tab === "equipo" && <V2.Campo etiqueta="Tipo">
           <select value={fRol} onChange={function (e) { setFRol(e.target.value); }} style={V2.estiloInput}>
             <option value="todos">Todos</option><option value="nuevos">Nuevos (inducción)</option><option value="continuos">En actividad</option>
+          </select></V2.Campo>}
+        {tab === "historial" && <V2.Campo etiqueta="Tipo de examen">
+          <select value={fTipoEx} onChange={function (e) { setFTipoEx(e.target.value); }} style={V2.estiloInput}>
+            <option value="todos">Todos</option>
+            {V2.TIPOS_EXAMEN.map(function (t) { return <option key={t.id} value={t.id}>{t.nombre}</option>; })}
           </select></V2.Campo>}
         <V2.Campo etiqueta="Estado">
           <select value={fEst} onChange={function (e) { setFEst(e.target.value); }} style={V2.estiloInput}>
@@ -691,7 +705,8 @@
                   <td data-label="Avance" style={{ minWidth: 140 }}><div style={{ display: "flex", gap: 8, alignItems: "center" }}><div style={{ flex: 1 }}><Barra pct={f.pct} /></div><span className="v2-sub v2-num">{f.completos}/{f.total}</span></div></td>
                   <td data-label="Tiempo" className="v2-num">{fmtSeg(f.seg)}</td>
                   <td data-label="Exámenes" className="v2-num">{f.examTotal ? (f.examOk + "/" + f.examTotal) : "—"}</td>
-                  <td><V2.Boton tipo="link" chico onClick={function () { setDetalle(abierto ? null : f.u.uid); }}>{abierto ? "Cerrar" : "Ver cursos"}</V2.Boton></td>
+                  <td style={{ whiteSpace: "nowrap" }}><V2.Boton tipo="link" chico onClick={function () { setDetalle(abierto ? null : f.u.uid); }}>{abierto ? "Cerrar" : "Ver cursos"}</V2.Boton>
+                    {" · "}<V2.Boton tipo="link" chico title="Ver los exámenes que rindió, con sus respuestas" onClick={function () { setTab("historial"); setFEst("todos"); setFTipoEx("todos"); setQ(f.u.legajo || f.u.name || f.u.user || ""); }}>Ver exámenes</V2.Boton></td>
                 </tr>
                 {abierto && <tr><td colSpan={6} style={{ background: V2.C.bg, padding: "6px 12px 10px" }}>
                   {!f.mis.length && <span className="v2-sub">No tiene cursos asignados.</span>}
@@ -715,24 +730,47 @@
       </V2.Tarjeta>}
 
       {tab === "historial" && <V2.Tarjeta>
+        <div className="v2-sub" style={{ marginBottom: 8 }}>{intF.length} examen(es) rendido(s). Tocá uno para ver las respuestas del gestor, escuchar sus audios y leer la corrección de la IA.</div>
         <div className="v2-tabla-caja"><table className="v2-tabla v2-tarjetas">
-          <thead><tr><th>Fecha</th><th>Gestor</th><th>Curso</th><th>Nota</th><th>Intento</th><th>Estado</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Hora</th><th>Gestor</th><th>Material · examen</th><th>Tipo de examen</th><th>Nota</th><th>Intento</th><th>Resultado</th></tr></thead>
           <tbody>
             {intF.map(function (it, i) {
-              var ok = it.estado === "aprobado";
-              return <tr key={i}>
-                <td data-label="Fecha" className="v2-num">{V2.fmtFecha(it.fecha)}</td>
-                <td style={{ fontWeight: 600 }}>{it.gestorNombre}<span className="v2-sub">{it.legajo || ""}</span></td>
-                <td data-label="Curso">{it.cursoNombre}</td>
-                <td data-label="Nota" className="v2-num" style={{ fontWeight: 700, color: ok ? V2.C.ok : V2.C.danger }}>{(+it.nota || 0).toFixed(1)}</td>
+              var ok = it.estado === "aprobado", niv = V2.nivelNotaExamen(it.nota, cfgSeg);
+              var abrir = function () { setVerIntento(it); };
+              return <tr key={it._id || i} className="v2k-fila" tabIndex={0} style={{ whiteSpace: "nowrap" }} onClick={abrir} onKeyDown={function (e) { if (e.key === "Enter") abrir(); }}>
+                <td data-label="Fecha" className="v2-num">{fechaHoraTexto(it).fecha}</td>
+                <td data-label="Hora" className="v2-num">{fechaHoraTexto(it).hora}</td>
+                <td style={{ fontWeight: 600 }}>{it.gestorNombre} <span className="v2-sub" style={{ display: "inline" }}>{it.legajo || ""}</span></td>
+                <td data-label="Material">{it.cursoNombre}{it.examenNombre && it.examenNombre !== "Examen" ? (" · " + it.examenNombre) : ""}</td>
+                <td data-label="Tipo">{CORTO_EXAMEN[it.tipo || "multiple"] || V2.nombreTipoExamen(it.tipo)}</td>
+                <td data-label="Nota" className="v2-num"><b style={{ color: ok ? V2.C.ok : V2.C.danger }}>{V2.textoNota(it.nota, cfgSeg)}</b></td>
                 <td data-label="Intento" className="v2-num">#{it.intento}</td>
-                <td data-label="Estado"><V2.Chip color={ok ? V2.C.ok : V2.C.danger}>{it.estado}</V2.Chip></td>
+                <td data-label="Resultado">{niv && !/aprobad/i.test(niv.nombre) ? <V2.Chip color={niv.color}>{niv.nombre}</V2.Chip> : <V2.Chip color={ok ? V2.C.ok : V2.C.danger}>{ok ? "Aprobado" : "No aprobado"}</V2.Chip>}{it.respuestas && it.respuestas.length ? <span style={{ marginLeft: 8, fontSize: 12.5, color: V2.C.green, fontWeight: 600 }}>ver respuestas ›</span> : null}</td>
               </tr>;
             })}
-            {!intF.length && <tr><td colSpan={6} className="v2-sub" style={{ padding: 18, textAlign: "center" }}>Sin exámenes rendidos.</td></tr>}
+            {!intF.length && <tr><td colSpan={8} className="v2-sub" style={{ padding: 18, textAlign: "center" }}>Sin exámenes rendidos.</td></tr>}
           </tbody>
         </table></div>
       </V2.Tarjeta>}
+
+      {verIntento && <V2.Modal titulo={verIntento.gestorNombre + " · " + verIntento.cursoNombre + (verIntento.examenNombre && verIntento.examenNombre !== "Examen" ? (" · " + verIntento.examenNombre) : "")} onCerrar={function () { setVerIntento(null); }} ancho={760}>
+        {(function () {
+          var it = verIntento, ok = it.estado === "aprobado", niv = V2.nivelNotaExamen(it.nota, cfgSeg), fh = fechaHoraTexto(it);
+          return <div>
+            <div style={{ textAlign: "center", paddingBottom: 12 }}>
+              <div style={{ fontSize: 32, fontWeight: 800, color: ok ? V2.C.green : V2.C.danger }}>{V2.textoNota(it.nota, cfgSeg)}</div>
+              <div style={{ marginTop: 4 }}>{niv && <V2.Chip color={niv.color}>{niv.nombre}</V2.Chip>} {!(niv && /aprobad/i.test(niv.nombre)) && <V2.Chip color={ok ? V2.C.green : V2.C.danger}>{ok ? "Aprobado" : "No aprobado"}</V2.Chip>}</div>
+              <div className="v2-sub" style={{ marginTop: 6 }}>{fh.fecha}{fh.hora !== "—" ? (" " + fh.hora) : ""} · {V2.nombreTipoExamen(it.tipo || "multiple")} · intento #{it.intento}{it.legajo ? (" · legajo " + it.legajo) : ""}
+                {(it.tipo || "multiple") === "multiple" && it.total ? (" · " + (it.correctas || 0) + " de " + it.total + " correctas") : ""}{it.corregidoPor === "ia" ? " · corregido con IA" : ""}</div>
+              {it.comentarioGeneral && <div style={{ marginTop: 8, fontSize: 13.5 }}>{it.comentarioGeneral}</div>}
+            </div>
+            {it.respuestas && it.respuestas.length && V2.DetalleRespuestasExamen
+              ? <V2.DetalleRespuestasExamen respuestas={it.respuestas} tipo={it.tipo} supervisor />
+              : <div className="v2-sub" style={{ borderTop: "1px solid " + V2.C.border, paddingTop: 10 }}>{(it.tipo || "multiple") === "multiple" ? "Multiple choice: se guarda la nota y la cantidad de respuestas correctas, no cada respuesta elegida." : "Este intento no tiene las respuestas guardadas."}</div>}
+            <div style={{ textAlign: "right", marginTop: 12 }}><V2.Boton onClick={function () { setVerIntento(null); }}>Cerrar</V2.Boton></div>
+          </div>;
+        })()}
+      </V2.Modal>}
     </div>;
   }
 
