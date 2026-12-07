@@ -201,6 +201,11 @@ function materialesDe(curso){ if(curso.materiales)return curso.materiales; retur
 // "audio" los corrige la IA y todavía no se pueden rendir → se muestran "se habilita pronto" y NO traban el curso.
 const tipoExamen=ev=>(ev&&(ev.tipo==="desarrollo"||ev.tipo==="audio"))?ev.tipo:"multiple";
 const examenRendible=ev=>!!ev&&tipoExamen(ev)==="multiple";
+// Varios exámenes por material (08/12/2026, se arman en la v2): curso.examenes = [{id, nombre, tipo, …}];
+// `evaluacion` es una copia del primero. Acá solo se rinde el primero si es multiple choice; el resto
+// (y los a desarrollar / con audio) se rinden en la app nueva /v2/ con el mismo usuario.
+const examenesDe=c=>Array.isArray(c.examenes)?c.examenes.filter(Boolean).map((e,i)=>({...e,id:e.id||("ex"+(i+1))})):(c.evaluacion?[{...c.evaluacion,id:"ex1",nombre:"Examen"}]:[]);
+const progExamen=(pc,ex,i)=>(pc&&pc.examenes&&pc.examenes[ex.id])||(i===0&&pc&&pc.examen&&pc.examen.intentos?pc.examen:null);
 // Nota 0-10 según la regla de Configuración → Corrección y notas de examen (cap2_config/global.tipos.multiple.regla).
 function notaMultiple(preguntas,resp,regla){
   const total=preguntas.length; let bien=0,mal=0,desc=0;
@@ -213,7 +218,8 @@ function progresoCurso(curso,prog){
   const pc=(prog&&prog.cursos&&prog.cursos[curso.id])||{materiales:{},examen:{}};
   const vistos=mats.filter(m=>pc.materiales&&pc.materiales[m.id]&&pc.materiales[m.id].visto).length;
   const total=mats.length;
-  const examOk=!examenRendible(curso.evaluacion)||(pc.examen&&pc.examen.aprobado);
+  const exs=examenesDe(curso);
+  const examOk=exs.every((ex,i)=>{ const x=progExamen(pc,ex,i); return x&&x.aprobado; });
   const sospechoso=mats.some(m=>{const x=pc.materiales&&pc.materiales[m.id]; return x&&x.visto&&(x.segundos||0)<15;});
   const pct=total?Math.round(vistos/total*100):(examOk?100:0);
   const completo=(total===0||vistos===total)&&examOk;
@@ -386,12 +392,14 @@ function MiCapacitacion({user}){
   async function resultadoExamen(curso,r){
     const p=JSON.parse(JSON.stringify(prog||{cursos:{}})); if(!p.cursos)p.cursos={};
     const pc=p.cursos[curso.id]||(p.cursos[curso.id]={materiales:{},examen:null});
-    const ex=pc.examen||{mejorNota:0,aprobado:false,intentos:0};
+    const ex0=examenesDe(curso)[0];
+    const ex={...((ex0&&progExamen(pc,ex0,0))||pc.examen||{mejorNota:0,aprobado:false,intentos:0})};
     ex.intentos=(ex.intentos||0)+1; ex.mejorNota=Math.max(ex.mejorNota||0,r.nota); ex.aprobado=ex.aprobado||r.estado==="aprobado"; ex.ultimoIntento=hoyISO();
-    pc.examen=ex; setProg(p);
+    pc.examen=ex; if(ex0) pc.examenes={...(pc.examenes||{}),[ex0.id]:ex};   // la v2 lee examenes[id]
+    setProg(p);
     try{
       await store.setProgreso(uid,p);
-      await store.registrarIntento({uid,cursoId:curso.id,cursoNombre:curso.nombre,gestorNombre:user.name||user.user,legajo:user.legajo||"",fecha:hoyISO(),nota:r.nota,correctas:r.correctas,total:r.total,estado:r.estado,intento:ex.intentos});
+      await store.registrarIntento({uid,cursoId:curso.id,cursoNombre:curso.nombre,examenId:ex0?ex0.id:"ex1",examenNombre:ex0?(ex0.nombre||"Examen"):"Examen",tipo:"multiple",gestorNombre:user.name||user.user,legajo:user.legajo||"",fecha:hoyISO(),nota:r.nota,correctas:r.correctas,total:r.total,estado:r.estado,intento:ex.intentos});
     }catch(e){ setErr("No se pudo registrar el examen: "+e.message); }
   }
 
@@ -434,14 +442,15 @@ function MiCapacitacion({user}){
         </div>;
       })}
 
-      {c.evaluacion&&!examenRendible(c.evaluacion)&&<div style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+      {examenesDe(c).filter((ex,i)=>!(i===0&&examenRendible(ex))).map(ex=>{ const i=examenesDe(c).indexOf(ex), x=progExamen(pcc,ex,i);
+        return <div key={ex.id} style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
         <div style={{fontSize:26}}>📝</div>
         <div style={{flex:1,minWidth:180}}>
-          <div style={{fontWeight:800,fontSize:15}}>Examen del curso</div>
-          <div style={{fontSize:12.5,color:C.muted}}>{tipoExamen(c.evaluacion)==="audio"?"Preguntas con respuesta en audio":"Preguntas a desarrollar"} · se habilita pronto. Mientras tanto no hace falta rendirlo para completar el curso.</div>
+          <div style={{fontWeight:800,fontSize:15}}>{ex.nombre||"Examen"}</div>
+          <div style={{fontSize:12.5,color:C.muted}}>{tipoExamen(ex)==="audio"?"Preguntas con respuesta en audio":tipoExamen(ex)==="desarrollo"?"Preguntas a desarrollar":"Multiple choice"} · se rinde en la app nueva: <a href="/v2/" style={{color:C.info}}>cyc.dasaargentina.com/v2</a> (entrás con tu mismo usuario y contraseña).</div>
         </div>
-        <Badge color={C.muted}>Próximamente</Badge>
-      </div>}
+        {x&&x.aprobado?<Badge color={C.green}>✓ Aprobado</Badge>:<Badge color={C.muted}>En la app nueva</Badge>}
+      </div>; })}
       {examenRendible(c.evaluacion)&&<div style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
         <div style={{fontSize:26}}>📝</div>
         <div style={{flex:1,minWidth:180}}>
@@ -621,7 +630,14 @@ function CursoEditor({curso,onCancel,onSaved}){
       if(tipoExamen(c.evaluacion)==="multiple") for(const p of c.evaluacion.preguntas){ if(!p.preg.trim()||(p.opciones||[]).some(o=>!o.trim())){ setErr("Completá todas las preguntas y opciones del examen (o quitá el examen)."); return; } }
     }
     setGuardando(true); setErr("");
-    try{ await store.guardarCurso({...c,cartera:c.audiencia==="cartera"?c.cartera:null}); onSaved(); }
+    // Si el material tiene varios exámenes (v2), lo que se edita acá es el primero: se mantiene la lista.
+    const extra={};
+    if(Array.isArray(curso.examenes)){
+      const resto=curso.examenes.slice(1);
+      extra.examenes=c.evaluacion?[{...(curso.examenes[0]||{}),...c.evaluacion,id:(curso.examenes[0]&&curso.examenes[0].id)||"ex1"}].concat(resto):resto;
+      if(!c.evaluacion) extra.evaluacion=resto[0]||null;
+    }
+    try{ await store.guardarCurso({...c,cartera:c.audiencia==="cartera"?c.cartera:null,...extra}); onSaved(); }
     catch(e){ setErr("No se pudo guardar: "+e.message); setGuardando(false); }
   }
 
@@ -746,7 +762,7 @@ function Seguimiento(){
     const seg=est.reduce((a,e)=>a+e.segundos,0);
     const sospechoso=est.some(e=>e.sospechoso);
     const examOk=est.filter(e=>e.examOk).length;
-    return {u,uid,total,completos,pct,seg,sospechoso,examTotal:misCursos.filter(c=>examenRendible(c.evaluacion)).length,examOk,estado:total&&completos===total?"completo":"pendiente"};
+    return {u,uid,total,completos,pct,seg,sospechoso,examTotal:misCursos.filter(c=>examenesDe(c).length).length,examOk,estado:total&&completos===total?"completo":"pendiente"};
   });
   const filasF=filas.filter(f=>{
     if(q&&!norm((f.u.name||f.u.user)+" "+(f.u.legajo||"")).includes(norm(q))) return false;

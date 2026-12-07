@@ -174,7 +174,7 @@
         <V2.Boton tipo="link" chico onClick={function () { setTipo("audio", { prompt: V2.PROMPT_EXAMEN_DEFECTO.audio }); }}>Volver al texto sugerido</V2.Boton>
       </V2.Tarjeta>
 
-      <V2.Aviso tipo="info">Los exámenes a desarrollar y con audio ya se pueden armar en cada material. Para que los gestores los rindan falta instalar en el servidor la corrección con IA (etapa 2); hasta entonces, en la app de capacitación les aparecen como “se habilita pronto” y no les traban el curso.</V2.Aviso>
+      <V2.Aviso tipo="info">Los exámenes a desarrollar y con audio los corrige la IA en el servidor (corregir_examen.php): las grabaciones se transcriben con Whisper y se guardan en el servidor para poder escucharlas después.</V2.Aviso>
 
       {msg && <V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso>}
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", margin: "6px 0 30px" }}>

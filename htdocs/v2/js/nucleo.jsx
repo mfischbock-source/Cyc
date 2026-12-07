@@ -503,3 +503,20 @@ V2.textoNota = function (nota, cfg) {
   return (Math.round(n * 10) / 10).toString().replace(".", ",") + "/10";
 };
 V2.nivelNotaExamen = function (nota, cfg) { cfg = cfg || V2.configExamen; return V2.calificar((+nota || 0) * 10, cfg.niveles); };
+// ── Varios exámenes por material (08/12/2026) ─────────────────────────────────────────────
+// curso.examenes = [{id, nombre, tipo, notaMinima, preguntas, promptExtra}] (0, 1 o varios).
+// Docs viejos con un solo `evaluacion` = un examen con id "ex1". Al guardar se mantiene
+// `evaluacion` = el primer examen, para que la app anterior (capacitacion.html) siga mostrando uno.
+// Progreso: cap2_progreso/<uid>.cursos[cursoId].examenes[examenId] = {mejorNota, aprobado, intentos,
+// ultimoIntento}; el del PRIMER examen también va en .examen (lo que lee la app anterior).
+V2.examenesDe = function (c) {
+  c = c || {};
+  var arr = Array.isArray(c.examenes) ? c.examenes.filter(Boolean) : (c.evaluacion ? [Object.assign({ id: "ex1", nombre: "Examen" }, c.evaluacion)] : []);
+  return arr.map(function (e, i) {
+    return Object.assign({}, e, { id: e.id || ("ex" + (i + 1)), nombre: e.nombre || (arr.length > 1 ? ("Examen " + (i + 1)) : "Examen"), tipo: V2.tipoExamen(e), preguntas: e.preguntas || [] });
+  });
+};
+V2.progresoExamen = function (pc, ex, i) {
+  var m = (pc && pc.examenes) || {};
+  return m[ex.id] || (i === 0 && pc && pc.examen && pc.examen.intentos ? pc.examen : null);
+};
