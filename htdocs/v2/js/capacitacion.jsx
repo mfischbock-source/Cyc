@@ -16,6 +16,49 @@
     { v: "continua", label: "Continua", desc: "Gestores en actividad", icon: "📈" },
     { v: "cartera", label: "Por cartera", desc: "Solo una cartera", icon: "🏦" }
   ];
+  // ── Tipo y categoría del material (07/12/2026) ─────────────────────────────────────────
+  // tipo: "inicial" (gestores que ingresan) | "constante" (gestores en actividad).
+  // categoria: "general" | "cartera" (con cliente y, opcional, cartera puntual del cliente).
+  // Para que la app anterior (capacitacion.html, donde los gestores hacen los cursos) siga mostrando
+  // lo mismo, se mantienen audiencia (induccion/continua/cartera) y cartera (= nombre del cliente).
+  var TIPOS_MAT = [{ v: "inicial", label: "Inicial" }, { v: "constante", label: "Constante" }];
+  function tipoMat(c) { return (c.tipo === "inicial" || c.tipo === "constante") ? c.tipo : (c.audiencia === "induccion" ? "inicial" : "constante"); }
+  function categoriaMat(c) { return (c.categoria === "general" || c.categoria === "cartera") ? c.categoria : (c.audiencia === "cartera" ? "cartera" : "general"); }
+  function clienteMat(c) { return c.cliente || (categoriaMat(c) === "cartera" ? (c.cartera || "") : ""); }
+  function carteraMat(c) { return c.carteraNombre || ""; }
+  function conAudiencia(c) {
+    var t = tipoMat(c), cat = categoriaMat(c), cli = cat === "cartera" ? clienteMat(c) : "";
+    return Object.assign({}, c, { tipo: t, categoria: cat, cliente: cli, carteraNombre: cat === "cartera" ? carteraMat(c) : "",
+      audiencia: cat === "cartera" ? "cartera" : (t === "inicial" ? "induccion" : "continua"), cartera: cat === "cartera" ? cli : null });
+  }
+  function textoCategoria(c) { return categoriaMat(c) === "cartera" ? ((clienteMat(c) || "Sin cliente") + (carteraMat(c) ? (" · " + carteraMat(c)) : "")) : "General"; }
+
+  // Categoría: General / Por cartera (+ cliente y cartera del catálogo de Neotel).
+  function SelectorCategoria(props) { // {material, catalogo, onChange(patch), compacto}
+    var c = props.material, cat = categoriaMat(c), cli = clienteMat(c), car = carteraMat(c);
+    var clientes = (props.catalogo || []).map(function (x) { return x.cliente; });
+    if (cli && clientes.indexOf(cli) < 0) clientes.push(cli);
+    var cliCat = (props.catalogo || []).filter(function (x) { return x.cliente === cli; })[0];
+    var carteras = cliCat ? (cliCat.carteras || []).map(function (x) { return x.nombre; }) : [];
+    if (car && carteras.indexOf(car) < 0) carteras.push(car);
+    var est = Object.assign({}, V2.estiloInput, props.compacto ? { padding: "4px 6px", fontSize: 12.5 } : {});
+    var parar = function (e) { e.stopPropagation(); };
+    return <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} onClick={parar} onKeyDown={parar}>
+      <select aria-label="Categoría" value={cat} onChange={function (e) { props.onChange(e.target.value === "general" ? { categoria: "general", cliente: "", carteraNombre: "" } : { categoria: "cartera" }); }} style={est}>
+        <option value="general">General</option>
+        <option value="cartera">Por cartera</option>
+      </select>
+      {cat === "cartera" && <select aria-label="Cliente" value={cli} onChange={function (e) { props.onChange({ categoria: "cartera", cliente: e.target.value, carteraNombre: "" }); }} style={est}>
+        <option value="">Elegí el cliente…</option>
+        {clientes.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
+      </select>}
+      {cat === "cartera" && cli && <select aria-label="Cartera" value={car} onChange={function (e) { props.onChange({ categoria: "cartera", cliente: cli, carteraNombre: e.target.value }); }} style={est}>
+        <option value="">Todas las carteras</option>
+        {carteras.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
+      </select>}
+    </span>;
+  }
+
   function audInfo(v) { for (var i = 0; i < AUDIENCIAS.length; i++) if (AUDIENCIAS[i].v === v) return AUDIENCIAS[i]; return AUDIENCIAS[1]; }
   var ICONO_TIPO = { pdf: "📄", video: "🎬", audio: "🎧", imagen: "🖼️", doc: "📊", youtube: "▶️", link: "🔗", archivo: "📎" };
 
@@ -143,7 +186,7 @@
     var st = useState(function () {
       return {
         id: base.id || null, nombre: base.nombre || "", descripcion: base.descripcion || "", audiencia: base.audiencia || "continua",
-        cartera: base.cartera || "", activo: base.activo !== false, orden: base.orden || 0, asignadosA: (base.asignadosA || []).slice(),
+        cartera: base.cartera || "", tipo: tipoMat(base), categoria: categoriaMat(base), cliente: clienteMat(base), carteraNombre: carteraMat(base), activo: base.activo !== false, orden: base.orden || 0, asignadosA: (base.asignadosA || []).slice(),
         materiales: copia(materialesDe(base)), evaluacion: base.evaluacion ? copia(base.evaluacion) : null
       };
     });
@@ -165,7 +208,7 @@
         var f = cola.shift();
         if (!f) { setSubiendo(""); return; }
         setSubiendo(f.name); setErr("");
-        subirArchivo(f, c.cartera || "General").then(function (r) {
+        subirArchivo(f, (c.categoria === "cartera" && c.cliente) || "General").then(function (r) {
           var mat = { id: idCorto(), titulo: f.name.replace(/\.[^.]+$/, ""), tipo: tipoDe(f.name), url: r.url, path: r.path || "", tamanio: r.size || f.size, actualizadoEn: V2.hoy(), revisarCadaDias: 0 };
           setC(function (prev) { return Object.assign({}, prev, { materiales: prev.materiales.concat([mat]) }); });
         }).catch(function (e) { setErr("No se pudo subir “" + f.name + "”: " + errorTexto(e)); }).then(siguiente);
@@ -192,8 +235,8 @@
     var setPreg = function (i, patch) { setEv({ preguntas: c.evaluacion.preguntas.map(function (p, k) { return k === i ? Object.assign({}, p, patch) : p; }) }); };
 
     var guardar = function () {
-      if (!c.nombre.trim()) { setErr("Poné un nombre al curso."); return; }
-      if (c.audiencia === "cartera" && !c.cartera) { setErr("Elegí la cartera del curso."); return; }
+      if (!c.nombre.trim()) { setErr("Poné un nombre al material."); return; }
+      if (c.categoria === "cartera" && !c.cliente) { setErr("Elegí el cliente (categoría por cartera)."); return; }
       if (c.evaluacion) {
         for (var i = 0; i < c.evaluacion.preguntas.length; i++) {
           var p = c.evaluacion.preguntas[i];
@@ -201,7 +244,7 @@
         }
       }
       setGuardando(true); setErr("");
-      datos.guardar(Object.assign({}, c, { cartera: c.audiencia === "cartera" ? c.cartera : null }))
+      datos.guardar(conAudiencia(c))
         .then(props.onGuardado).catch(function (e) { setErr("No se pudo guardar: " + errorTexto(e)); setGuardando(false); });
     };
 
@@ -210,26 +253,21 @@
     return <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
         <V2.Boton tipo="secundario" chico onClick={props.onCancelar}>← Material de capacitación</V2.Boton>
-        <div style={{ fontWeight: 700, fontSize: 16 }}>{c.id ? "Editar curso" : "Nuevo curso"}</div>
+        <div style={{ fontWeight: 700, fontSize: 16 }}>{c.id ? "Editar material" : "Nuevo material"}</div>
       </div>
       {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
 
-      <V2.Tarjeta titulo="Datos del curso">
+      <V2.Tarjeta titulo="Datos del material">
         <div style={{ display: "grid", gap: 10 }}>
           <V2.Campo etiqueta="Nombre"><input value={c.nombre} onChange={function (e) { set({ nombre: e.target.value }); }} placeholder="Ej: Guion Santander" style={V2.estiloInput} /></V2.Campo>
           <V2.Campo etiqueta="Descripción"><textarea value={c.descripcion} onChange={function (e) { set({ descripcion: e.target.value }); }} rows={2} style={Object.assign({}, V2.estiloInput, { resize: "vertical" })} /></V2.Campo>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <V2.Campo etiqueta="Audiencia (quién lo ve)">
-              <select value={c.audiencia} onChange={function (e) { set({ audiencia: e.target.value }); }} style={V2.estiloInput}>
-                {AUDIENCIAS.map(function (a) { return <option key={a.v} value={a.v}>{a.icon} {a.label} — {a.desc}</option>; })}
+            <V2.Campo etiqueta="Tipo">
+              <select value={c.tipo} onChange={function (e) { set({ tipo: e.target.value }); }} style={V2.estiloInput}>
+                {TIPOS_MAT.map(function (a) { return <option key={a.v} value={a.v}>{a.label}</option>; })}
               </select>
             </V2.Campo>
-            {c.audiencia === "cartera" && <V2.Campo etiqueta="Cartera">
-              <select value={c.cartera} onChange={function (e) { set({ cartera: e.target.value }); }} style={V2.estiloInput}>
-                <option value="">— Elegí —</option>
-                {carteras.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
-              </select>
-            </V2.Campo>}
+            <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
             <V2.Boton tipo={c.activo ? "primario" : "secundario"} chico onClick={function () { set({ activo: !c.activo }); }}>{c.activo ? "✓ Activo" : "Inactivo"}</V2.Boton>
           </div>
           <div>
@@ -321,8 +359,11 @@
     var stG = useState([]); var gestores = stG[0], setGestores = stG[1];
     var stEd = useState(null); var editando = stEd[0], setEditando = stEd[1];
     var stQ = useState(""); var q = stQ[0], setQ = stQ[1];
-    var stA = useState("todas"); var fAud = stA[0], setFAud = stA[1];
+    var stTi = useState("todos"); var fTipo = stTi[0], setFTipo = stTi[1];
+    var stCa = useState("todas"); var fCat = stCa[0], setFCat = stCa[1];
     var stE = useState("todos"); var fEst = stE[0], setFEst = stE[1];
+    var stBo = useState(null); var borrando = stBo[0], setBorrando = stBo[1];
+    var stCat = useState([]); var catalogo = stCat[0], setCatalogo = stCat[1];   // [{cliente, carteras:[{crm,nombre}]}]
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
     var puedeEditar = V2.puede("capacitacion");
 
@@ -332,12 +373,20 @@
     useEffect(function () {
       cargar();
       datos.gestores().then(setGestores).catch(function () { setGestores([]); });
+      V2.api(V2.config.api.catalogo, { accion: "clientes" }).then(function (d) { setCatalogo(d.clientes || []); }).catch(function () { setCatalogo([]); });
     }, []);
 
     var accion = function (p, okMsg) { p.then(cargar).catch(function (e) { setErr(okMsg + ": " + errorTexto(e)); }); };
+    // Cambio en la grilla (tipo / categoría): se ve al instante y se guarda.
+    var cambiarEnGrilla = function (c, patch) {
+      var nuevo = conAudiencia(Object.assign({}, c, patch));
+      setCursos(function (prev) { return (prev || []).map(function (x) { return x.id === c.id ? nuevo : x; }); });
+      if (nuevo.categoria === "cartera" && !nuevo.cliente) return;   // se guarda cuando elija el cliente
+      datos.guardar(nuevo).catch(function (e) { setErr("No se pudo guardar “" + c.nombre + "”: " + errorTexto(e)); cargar(); });
+    };
 
-    if (editando) return <EditorCurso curso={editando} gestores={gestores} onCancelar={function () { setEditando(null); }} onGuardado={function () { setEditando(null); cargar(); }} />;
-    if (cursos === null) return <V2.Cargando texto="Cargando cursos…" />;
+    if (editando) return <EditorCurso curso={editando} gestores={gestores} catalogo={catalogo} onCancelar={function () { setEditando(null); }} onGuardado={function () { setEditando(null); cargar(); }} />;
+    if (cursos === null) return <V2.Cargando texto="Cargando material…" />;
 
     var hoy = V2.hoy();
     var conVence = function (c) {
@@ -347,62 +396,96 @@
     };
     var filtrados = cursos.filter(function (c) {
       if (q && norm(c.nombre + " " + (c.descripcion || "")).indexOf(norm(q)) < 0) return false;
-      if (fAud !== "todas" && c.audiencia !== fAud) return false;
-      if (fEst === "activos" && !c.activo) return false;
-      if (fEst === "inactivos" && c.activo) return false;
+      if (fTipo !== "todos" && tipoMat(c) !== fTipo) return false;
+      if (fCat !== "todas" && (fCat === "general" ? categoriaMat(c) !== "general" : clienteMat(c) !== fCat)) return false;
       if (fEst === "vence") { var v = conVence(c); if (!v.venc && !v.pronto) return false; }
       return true;
     });
     var totalVencidos = cursos.reduce(function (a, c) { var v = conVence(c); return a + v.venc + v.pronto; }, 0);
+    var clientesFiltro = []; cursos.forEach(function (c) { var x = clienteMat(c); if (categoriaMat(c) === "cartera" && x && clientesFiltro.indexOf(x) < 0) clientesFiltro.push(x); });
+    var abrir = function (c) { setErr(""); setEditando(c); };
 
     return <div>
+      <style>{".v2k-fila{cursor:pointer}.v2k-fila:hover td{background:#f3f6f1}.v2k-fila:focus-visible{outline:2px solid #437540;outline-offset:-2px}"
+        + ".v2k-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
+        + ".v2k-basurero:hover{color:#c0392b;background:#fbe9e7}.v2k-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
       {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
-      {totalVencidos > 0 && <V2.Aviso tipo="alerta">{totalVencidos} material(es) vencido(s) o por vencer. Filtrá por “Con material por vencer” para verlos.</V2.Aviso>}
+      {totalVencidos > 0 && <V2.Aviso tipo="alerta">{totalVencidos} archivo(s) vencido(s) o por vencer. Filtrá por “Con archivos por vencer” para verlos.</V2.Aviso>}
       <div className="v2-tarjeta" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <V2.Campo etiqueta="Buscar"><input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder="Nombre del curso" style={V2.estiloInput} /></V2.Campo>
-        <V2.Campo etiqueta="Audiencia">
-          <select value={fAud} onChange={function (e) { setFAud(e.target.value); }} style={V2.estiloInput}>
+        <V2.Campo etiqueta="Buscar"><input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder="Nombre del material" style={V2.estiloInput} /></V2.Campo>
+        <V2.Campo etiqueta="Tipo">
+          <select value={fTipo} onChange={function (e) { setFTipo(e.target.value); }} style={V2.estiloInput}>
+            <option value="todos">Todos</option>
+            {TIPOS_MAT.map(function (a) { return <option key={a.v} value={a.v}>{a.label}</option>; })}
+          </select>
+        </V2.Campo>
+        <V2.Campo etiqueta="Categoría">
+          <select value={fCat} onChange={function (e) { setFCat(e.target.value); }} style={V2.estiloInput}>
             <option value="todas">Todas</option>
-            {AUDIENCIAS.map(function (a) { return <option key={a.v} value={a.v}>{a.icon} {a.label}</option>; })}
+            <option value="general">General</option>
+            {clientesFiltro.map(function (x) { return <option key={x} value={x}>Por cartera · {x}</option>; })}
           </select>
         </V2.Campo>
-        <V2.Campo etiqueta="Estado">
+        <V2.Campo etiqueta="Vencimiento">
           <select value={fEst} onChange={function (e) { setFEst(e.target.value); }} style={V2.estiloInput}>
-            <option value="todos">Activos e inactivos</option>
-            <option value="activos">Solo activos</option>
-            <option value="inactivos">Solo inactivos</option>
-            <option value="vence">Con material por vencer</option>
+            <option value="todos">Todos</option>
+            <option value="vence">Con archivos por vencer</option>
           </select>
         </V2.Campo>
-        <span className="v2-sub">{filtrados.length} curso(s)</span>
-        {puedeEditar && <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setEditando({}); }}>+ Nuevo curso</V2.Boton></span>}
+        <span className="v2-sub">{filtrados.length} material(es) · tocá una fila para verla o editarla</span>
+        {puedeEditar && <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { abrir({}); }}>+ Nuevo material</V2.Boton></span>}
       </div>
-      <div className="v2-sub" style={{ margin: "0 0 10px" }}>Los gestores hacen estos cursos desde la versión anterior (Capacitación). La audiencia define quién ve cada uno.</div>
+      <div className="v2-sub" style={{ margin: "0 0 10px" }}>Los gestores ven este material desde la versión anterior (Capacitación): el tipo y la categoría definen quién ve cada uno.</div>
 
-      {!filtrados.length && <V2.Tarjeta><div className="v2-sub" style={{ textAlign: "center", padding: 16 }}>{cursos.length ? "Ningún curso coincide con el filtro." : "Todavía no hay cursos. Creá el primero con “+ Nuevo curso”."}</div></V2.Tarjeta>}
-      {filtrados.map(function (c) {
-        var ai = audInfo(c.audiencia), mats = materialesDe(c), v = conVence(c);
-        return <div key={c.id} className="v2-tarjeta" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", opacity: c.activo ? 1 : 0.6 }}>
-          <div style={{ fontSize: 24 }}>{ai.icon}</div>
-          <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-              <b>{c.nombre}</b>
-              <V2.Chip>{ai.label}{c.cartera ? (" · " + c.cartera) : ""}</V2.Chip>
-              {!c.activo && <V2.Chip color={V2.C.muted}>Inactivo</V2.Chip>}
-              {v.venc > 0 && <V2.Chip color={V2.C.danger}>{v.venc} vencido(s)</V2.Chip>}
-              {v.pronto > 0 && <V2.Chip color={V2.C.warn}>{v.pronto} vence(n) pronto</V2.Chip>}
-            </div>
-            <div className="v2-sub">{c.descripcion || "—"}</div>
-            <div className="v2-sub">{mats.length} material(es) · {c.evaluacion ? ("examen de " + (c.evaluacion.preguntas || []).length + " pregunta(s)") : "sin examen"}{c.asignadosA && c.asignadosA.length ? (" · " + c.asignadosA.length + " asignado(s)") : ""}</div>
-          </div>
-          {puedeEditar && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <V2.Boton tipo="secundario" chico onClick={function () { accion(datos.guardar(Object.assign({}, c, { activo: !c.activo })), "No se pudo cambiar el estado"); }}>{c.activo ? "Desactivar" : "Activar"}</V2.Boton>
-            <V2.Boton tipo="secundario" chico onClick={function () { accion(datos.guardar(Object.assign(copia(c), { id: null, nombre: c.nombre + " (copia)", activo: false, createdAt: null })), "No se pudo duplicar"); }}>Duplicar</V2.Boton>
-            <V2.Boton tipo="secundario" chico onClick={function () { setEditando(c); }}>Editar</V2.Boton>
-            <V2.Boton tipo="peligro" chico onClick={function () { if (window.confirm("¿Borrar el curso “" + c.nombre + "”? No se puede deshacer.")) accion(datos.borrar(c.id), "No se pudo borrar"); }}>Borrar</V2.Boton>
-          </div>}
-        </div>;
-      })}
+      {!filtrados.length ? <V2.Tarjeta><div className="v2-sub" style={{ textAlign: "center", padding: 16 }}>{cursos.length ? "Ningún material coincide con el filtro." : "Todavía no hay material. Creá el primero con “+ Nuevo material”."}</div></V2.Tarjeta>
+        : <div className="v2-tabla-caja">
+          <table className="v2-tabla v2-tarjetas">
+            <thead><tr><th>Material</th><th style={{ width: 150 }}>Tipo</th><th style={{ width: "34%" }}>Categoría</th><th>Contenido</th><th style={{ width: 48 }}></th></tr></thead>
+            <tbody>
+              {filtrados.map(function (c) {
+                var mats = materialesDe(c), v = conVence(c);
+                return <React.Fragment key={c.id}>
+                  <tr className="v2k-fila" tabIndex={0} role="button" aria-label={"Abrir " + c.nombre} style={c.activo ? {} : { opacity: 0.6 }}
+                    onClick={function () { abrir(c); }} onKeyDown={function (e) { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrir(c); } }}>
+                    <td><div style={{ fontWeight: 700 }}>{c.nombre}</div>
+                      {c.descripcion && <span className="v2-sub">{c.descripcion}</span>}
+                      <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
+                        {!c.activo && <V2.Chip color={V2.C.muted}>Inactivo</V2.Chip>}
+                        {v.venc > 0 && <V2.Chip color={V2.C.danger}>{v.venc} vencido(s)</V2.Chip>}
+                        {v.pronto > 0 && <V2.Chip color={V2.C.warn}>{v.pronto} vence(n) pronto</V2.Chip>}
+                      </span></td>
+                    <td data-label="Tipo" onClick={function (e) { e.stopPropagation(); }}>
+                      {puedeEditar ? <select aria-label={"Tipo de " + c.nombre} value={tipoMat(c)} onChange={function (e) { cambiarEnGrilla(c, { tipo: e.target.value }); }} onKeyDown={function (e) { e.stopPropagation(); }}
+                        style={Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 })}>
+                        {TIPOS_MAT.map(function (a) { return <option key={a.v} value={a.v}>{a.label}</option>; })}
+                      </select> : (tipoMat(c) === "inicial" ? "Inicial" : "Constante")}
+                    </td>
+                    <td data-label="Categoría">
+                      {puedeEditar ? <SelectorCategoria material={c} catalogo={catalogo} compacto onChange={function (patch) { cambiarEnGrilla(c, patch); }} /> : textoCategoria(c)}
+                      {categoriaMat(c) === "cartera" && !clienteMat(c) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>Elegí el cliente para que se guarde</span>}
+                    </td>
+                    <td data-label="Contenido"><span style={{ fontSize: 12, color: V2.C.muted }}>{mats.length} archivo(s){c.evaluacion ? (" · examen de " + (c.evaluacion.preguntas || []).length + " pregunta(s)") : " · sin examen"}{c.asignadosA && c.asignadosA.length ? (" · " + c.asignadosA.length + " asignado(s)") : ""}</span></td>
+                    <td style={{ textAlign: "right" }}>
+                      {puedeEditar && <button type="button" className="v2k-basurero" title={"Borrar " + c.nombre} aria-label={"Borrar " + c.nombre}
+                        onClick={function (e) { e.stopPropagation(); setBorrando(c.id); }} onKeyDown={function (e) { e.stopPropagation(); }}>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                        </svg>
+                      </button>}
+                    </td>
+                  </tr>
+                  {borrando === c.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
+                    <V2.Aviso tipo="alerta">
+                      ¿Borrar “{c.nombre}”? No se puede deshacer y los gestores dejan de verlo.{" "}
+                      <V2.Boton tipo="peligro" chico onClick={function () { setBorrando(null); accion(datos.borrar(c.id), "No se pudo borrar"); }}>Sí, borrar</V2.Boton>{" "}
+                      <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
+                    </V2.Aviso>
+                  </td></tr>}
+                </React.Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>}
     </div>;
   }
 
