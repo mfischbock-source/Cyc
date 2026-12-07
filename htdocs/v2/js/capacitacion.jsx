@@ -123,15 +123,14 @@
     return { vistos: vistos, total: total, pct: pct, completo: (total === 0 || vistos === total) && examOk, examOk: examOk, sospechoso: sospechoso, segundos: segundos, examen: pc.examen || null };
   }
   // Quién ve un material (igual que capacitacion.html, donde lo hacen los gestores):
-  // tipo inicial → gestores ingresantes; constante → todos los gestores; categoría con cliente
+  // tipo inicial o constante → gestores y gestores ingresantes (desde 08/12/2026 ven los dos tipos); categoría con cliente
   // (y cartera) → solo los gestores de ese cliente (y esa cartera, si el gestor la tiene cargada).
   function cursoVisible(curso, u) {
     if (!curso.activo) return false;
     var uid = u.uid;
     if (Array.isArray(curso.asignadosA) && curso.asignadosA.indexOf(uid) >= 0) return true;
     var tipo = tipoMat(curso), cat = categoriaMat(curso);
-    if (tipo === "inicial" && u.role !== "ingreso") return false;
-    if (tipo === "constante" && u.role !== "gestor" && u.role !== "ingreso") return false;
+    if (u.role !== "gestor" && u.role !== "ingreso") return false;
     if (cat === "cartera") {
       if (String(clienteMat(curso)) !== String(u.cliente || "")) return false;
       if (carteraMat(curso) && u.cartera && String(carteraMat(curso)) !== String(u.cartera)) return false;
@@ -512,7 +511,7 @@
         <span className="v2-sub">{filtrados.length} material(es) · tocá una fila para verla o editarla</span>
         {puedeEditar && <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { abrir({}); }}>+ Nuevo material</V2.Boton></span>}
       </div>
-      <div className="v2-sub" style={{ margin: "0 0 10px" }}>Los gestores ven este material desde la versión anterior (Capacitación): el tipo y la categoría definen quién ve cada uno.</div>
+      <div className="v2-sub" style={{ margin: "0 0 10px" }}>Los gestores ven este material al entrar con su usuario y contraseña (y en la versión anterior): lo ven si es General o de su cliente y cartera.</div>
 
       {!filtrados.length ? <V2.Tarjeta><div className="v2-sub" style={{ textAlign: "center", padding: 16 }}>{cursos.length ? "Ningún material coincide con el filtro." : "Todavía no hay material. Creá el primero con “+ Nuevo material”."}</div></V2.Tarjeta>
         : <div className="v2-tabla-caja">
@@ -712,5 +711,6 @@
 
   V2.registrar({ id: "cap-cursos", titulo: "Material", grupo: "Capacitación", icono: "📚", orden: 1, componente: PantallaCursos });
   V2.registrar({ id: "cap-seguimiento", titulo: "Seguimiento", grupo: "Capacitación", icono: "📊", orden: 2, componente: PantallaSeguimiento });
-  V2._capacitacion = { estadoMaterial: estadoMaterial, progresoCurso: progresoCurso, cursoVisible: cursoVisible };   // para probar desde la consola
+  V2._capacitacion = { estadoMaterial: estadoMaterial, progresoCurso: progresoCurso, cursoVisible: cursoVisible,   // también los usa mi_capacitacion.jsx
+    materialesDe: materialesDe, tipoMat: tipoMat, textoCategoria: textoCategoria, tipoDe: tipoDe, ICONO_TIPO: ICONO_TIPO, fmtSeg: fmtSeg, COL: COL };   // para probar desde la consola
 })();

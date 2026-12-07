@@ -227,8 +227,7 @@ function cursoVisible(curso,user){
   // categoría (general, o cliente + cartera: solo los gestores de ese cliente y esa cartera).
   if(curso.tipo||curso.categoria){
     const tipo=curso.tipo||(curso.audiencia==="induccion"?"inicial":"constante");
-    if(tipo==="inicial"&&user.role!=="ingreso") return false;
-    if(tipo==="constante"&&user.role!=="gestor"&&user.role!=="ingreso") return false;
+    if(user.role!=="gestor"&&user.role!=="ingreso") return false;   // 08/12/2026: los dos tipos (inicial y constante) los ven gestores e ingresantes
     if(curso.categoria==="cartera"){
       if(String(curso.cliente||curso.cartera||"")!==String(user.cliente||"")) return false;
       if(curso.carteraNombre&&user.cartera&&String(curso.carteraNombre)!==String(user.cartera)) return false;

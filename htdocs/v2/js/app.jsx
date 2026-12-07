@@ -28,6 +28,8 @@ var TRAZOS = {
   parametros: <path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17" />,
   calificacion: <g><path d="M3 12V3h9l9 9-9 9z" /><circle cx="7.5" cy="7.5" r="1.5" /></g>,
   listado: <g><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2.5h6V4M9 10h6M9 14h6" /></g>,
+  "mi-material": <g><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z" /><path d="M8 7h8" /></g>,
+  "mi-seguimiento": <path d="M3 21h18M6 21V11M11 21V5M16 21v-7M21 21v-4" />,
   examenes: <g><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h5M8 12h3M8 16h3" /><path d="M13.5 15l1.8 1.8L19 13" /></g>,
   usuarios: <g><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .7 3.5 2.6 3.5 5.5" /></g>
 };
@@ -39,7 +41,7 @@ function Icono(props) { // {nombre, tam}
 }
 
 // Permiso que pide cada pantalla (V2.puede). Las que no figuran acá las ve cualquier rol con acceso.
-var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", examenes: "metodos", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
+var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", examenes: "metodos", "mi-material": "miCapacitacion", "mi-seguimiento": "miCapacitacion", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
 function visiblePorRol(p) { return !PERMISO_PANTALLA[p.id] || V2.puede(PERMISO_PANTALLA[p.id]); }
 
 function itemsPorGrupo(grupo) {
@@ -153,7 +155,7 @@ function Login(props) {
         {error && <V2.Aviso tipo="error">{error}</V2.Aviso>}
         <div className="v2-login-pie">Acceso restringido · Solo personal DASA</div>
         <div style={{ marginTop: 14, textAlign: "center" }}>
-          <a onClick={function () { setVerClave(!verClave); }} style={{ cursor: "pointer", fontSize: 12 }}>{verClave ? "Ocultar" : "Acceso con usuario y contraseña (cuentas anteriores)"}</a>
+          <a onClick={function () { setVerClave(!verClave); }} style={{ cursor: "pointer", fontSize: 12 }}>{verClave ? "Ocultar" : "Gestores: acceso con usuario y contraseña"}</a>
         </div>
         {verClave && <div style={{ marginTop: 10 }}>
           <V2.Campo etiqueta="Usuario">
@@ -183,7 +185,7 @@ function resolverPerfil(fbUser) {
   var dominioOk = email.slice(-(V2.config.dominio.length + 1)) === "@" + V2.config.dominio;
   var ahora = new Date().toISOString();
   var ref = V2.db.collection(col.accesos).doc(fbUser.uid);
-  var rolValido = function (r) { return !!V2.ROLES[r] && r !== "owner"; };
+  var rolValido = function (r) { return !!V2.ROLES[r] && r !== "owner" && !V2.ROLES[r].gestor; };   // gestor/ingreso solo por usuario y contraseña
   var armar = function (d, role) {
     return { uid: fbUser.uid, email: fbUser.email, nombre: d.nombre || fbUser.displayName || fbUser.email, role: role, cliente: d.cliente || "" };
   };
@@ -194,6 +196,20 @@ function resolverPerfil(fbUser) {
   };
   var resp = function (estado, perfil, mensaje, rol) { registrar(estado === "ok" ? "ok" : estado === "dominio" ? "rechazado" : estado, rol); return { estado: estado, perfil: perfil, mensaje: mensaje }; };
 
+  // Gestores (08/12/2026): entran con usuario y contraseña y su perfil está en `usuarios` (role gestor |
+  // ingreso). No se les crea doc en usuarios_v2: solo ven su capacitación.
+  if (proveedor === "Contraseña" && !esProp) {
+    return V2.db.collection(col.usuarios).doc(fbUser.uid).get().then(function (v) {
+      var vd = v && v.exists ? (v.data() || {}) : null;
+      if (!vd || (vd.role !== "gestor" && vd.role !== "ingreso")) return perfilV2();
+      if (vd.estado === "inactivo" || vd.activo === false) return resp("inactivo", null, "Tu acceso está desactivado. Hablá con tu supervisor.", vd.role);
+      return resp("ok", { uid: fbUser.uid, email: fbUser.email, nombre: vd.name || vd.nombre || vd.user || fbUser.email, role: vd.role,
+        cliente: vd.cliente || "", cartera: vd.cartera || "", legajo: vd.legajo || "", user: vd.user || "", neotelId: vd.neotelId || "" }, "", vd.role);
+    }, function () { return perfilV2(); });
+  }
+  return perfilV2();
+
+  function perfilV2() {
   return Promise.all([ref.get(), V2.db.collection(col.invitaciones).doc(email).get().catch(function () { return null; })]).then(function (rs) {
     var doc = rs[0], inv = rs[1] && rs[1].exists ? (rs[1].data() || {}) : null;
     var invRol = inv && rolValido(inv.role) ? inv.role : "";
@@ -228,6 +244,7 @@ function resolverPerfil(fbUser) {
       });
     });
   });
+  }
 }
 
 // ── Contenido de una pantalla "próximamente" (Control interno, Capacitación) ────────────
@@ -253,7 +270,8 @@ function Shell(props) {
   var stAct = useState(function () { var g = leerUltimaPantalla(); return (g && idValido(g)) ? g : primerItemId(); });
   var activo = stAct[0], setActivo = stAct[1];
   var stMenu = useState(false), menuAbierto = stMenu[0], setMenuAbierto = stMenu[1];
-  var stAbiertos = useState({}), abiertos = stAbiertos[0], setAbiertos = stAbiertos[1];   // grupo → desplegado
+  // Arranca desplegado el grupo de la pantalla abierta (para un gestor, Capacitación).
+  var stAbiertos = useState(function () { var o = {}; var t = todosLosItems(); var g = leerUltimaPantalla(); var it = t.filter(function (x) { return x.id === g; })[0] || t[0]; if (it) o[it.grupo] = true; return o; }), abiertos = stAbiertos[0], setAbiertos = stAbiertos[1];   // grupo → desplegado
   var alternarGrupo = function (g) { setAbiertos(function (p) { var n = Object.assign({}, p); n[g] = !p[g]; return n; }); };
 
   var ir = function (id) { setActivo(id); guardarUltimaPantalla(id); setMenuAbierto(false); };

@@ -55,7 +55,11 @@ V2.ROLES = {
   owner:      { etiqueta: "Propietario",   permisos: { ver: 1, analizar: 1, descargar: 1, metodos: 1, usuarios: 1, invitar: 1, ingresos: 1, capacitacion: 1 } },
   admin:      { etiqueta: "Administrador", permisos: { ver: 1, analizar: 1, descargar: 1, metodos: 1, usuarios: 1, capacitacion: 1 } },
   supervisor: { etiqueta: "Supervisor",    permisos: { ver: 1, analizar: 1, descargar: 1, capacitacion: 1 } },
-  auditor:    { etiqueta: "Auditor",       permisos: { ver: 1, descargar: 1 } }
+  auditor:    { etiqueta: "Auditor",       permisos: { ver: 1, descargar: 1 } },
+  // Gestores (08/12/2026): cuentas usuario/contraseña de la colección `usuarios` (se crean en
+  // Configuración → Usuarios → Gestores). Solo ven Capacitación → Material y Seguimiento propios.
+  gestor:     { etiqueta: "Gestor",            gestor: true, permisos: { miCapacitacion: 1 } },
+  ingreso:    { etiqueta: "Gestor ingresante", gestor: true, permisos: { miCapacitacion: 1 } }
 };
 V2.puede = function (permiso) {
   var r = V2.usuario && V2.ROLES[V2.usuario.role];
