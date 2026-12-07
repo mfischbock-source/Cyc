@@ -112,7 +112,7 @@ V2.armarPromptCliente = function (cliente, temas, contexto) {
       txt += (i + 1) + ". " + String(t.tema).trim()
         + (det ? (": " + det) : "")
         + (pts ? (" Puntos a verificar: " + pts.replace(/\s*\n\s*/g, "; ") + ".") : "")
-        + " (ponderación " + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 1) + "%)\n";
+        + " (ponderación " + (isNaN(parseInt(t.peso, 10)) ? 1 : Math.max(0, parseInt(t.peso, 10))) + "%)\n";
     });
     txt += "\nPara cada atributo: puntaje 100 si el gestor lo cumple y 0 si no lo cumple (no uses valores intermedios). "
       + "En 'comentario' justificá en una oración, citando entre comillas lo que se dijo en la llamada o aclarando qué faltó. "

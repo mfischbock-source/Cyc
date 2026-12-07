@@ -86,6 +86,9 @@
     var stC = useState(ini.contexto); var contexto = stC[0], setContexto = stC[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var stM = useState(null); var msg = stM[0], setMsg = stM[1];
+    // El aviso queda al pie del editor: al aparecer, se lleva a la vista para que no pase desapercibido.
+    var msgRef = useRef(null);
+    useEffect(function () { if (msg && msgRef.current && msgRef.current.scrollIntoView) msgRef.current.scrollIntoView({ block: "center", behavior: "smooth" }); }, [msg]);
 
     // Guarda el borrador en cada cambio (si difiere de lo guardado).
     var actual = { tipo: tipo, cliente: cliente, nombre: nombre, predeterminado: predet, temas: temas, contexto: contexto };
@@ -143,8 +146,10 @@
     var guardar = function () {
       if (tipo === "cliente" && !cliente) { setMsg({ tipo: "error", texto: "Elegí el cliente." }); return; }
       if (!validos.length) { setMsg({ tipo: "error", texto: "Cargá al menos un atributo para revisar en la llamada." }); return; }
-      if (sinPeso) { setMsg({ tipo: "error", texto: "Cada atributo necesita un % de ponderación mayor a 0." }); return; }
-      if (pesoTotal !== 100) { setMsg({ tipo: "error", texto: "La ponderación tiene que sumar 100 % (ahora suma " + pesoTotal + " %). Podés usar “Repartir en partes iguales”." }); return; }
+      // La ponderación ya no frena el guardado (07/12/2026): se guarda igual y se avisa.
+      var avisoPeso = "";
+      if (sinPeso) avisoPeso = sinPeso + " atributo" + (sinPeso === 1 ? "" : "s") + " con 0 % de ponderación (se revisa" + (sinPeso === 1 ? "" : "n") + " pero no cuenta" + (sinPeso === 1 ? "" : "n") + " en el %)";
+      if (pesoTotal !== 100) avisoPeso += (avisoPeso ? " y " : "") + "la ponderación suma " + pesoTotal + " % en vez de 100 % (el cumplimiento se calcula en proporción)";
       var dup = (props.lista || []).some(function (x) { return (!p || x.id !== p.id) && x.nombre.trim().toLowerCase() === nombreFinal.toLowerCase() && x.tipo === tipo && x.cliente === (tipo === "dasa" ? "" : cliente); });
       if (dup) { setMsg({ tipo: "error", texto: "Ya hay un parámetro “" + nombreFinal + "” " + (tipo === "dasa" ? "de DASA" : ("para " + cliente)) + ". Usá otro nombre." }); return; }
       setGuardando(true); setMsg(null);
@@ -158,7 +163,12 @@
       // Un solo predeterminado por cliente: se desmarcan los demás.
       if (esPred) hermanos.filter(function (x) { return x.predeterminado; }).forEach(function (x) { batch.update(col.doc(x.id), { predeterminado: false }); });
       batch.commit()
-        .then(function () { borrarBorrador(p); setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos)." }); })
+        .then(function () {
+          borrarBorrador(p); setGuardando(false);
+          props.onVolver(avisoPeso
+            ? { tipo: "alerta", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos). Atención: " + avisoPeso + ". Podés ajustarlo abriéndolo de nuevo." }
+            : { tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos)." });
+        })
         .catch(function (e) { setGuardando(false); setMsg({ tipo: "error", texto: "No se pudo guardar: " + ((e && e.message) || e) }); });
     };
 
@@ -231,7 +241,9 @@
                   <td style={celda}>
                     <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <input aria-label={"% de ponderación, atributo " + (i + 1)} type="number" min="0" max="100" value={t.peso || ""} placeholder="0"
-                        onChange={function (e) { cambiarTema(i, { peso: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) }); }} style={Object.assign({}, input, { textAlign: "right" })} />
+                        onChange={function (e) { cambiarTema(i, { peso: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) }); }}
+                        style={Object.assign({}, input, { textAlign: "right" }, String(t.tema || "").trim() && !(parseInt(t.peso, 10) > 0) ? { borderColor: V2.C.warn, background: V2.C.warnBg } : {})}
+                        title={String(t.tema || "").trim() && !(parseInt(t.peso, 10) > 0) ? "Falta el % de ponderación de este atributo" : ""} />
                       <span className="v2-sub" style={{ display: "inline" }}>%</span>
                     </span>
                   </td>
@@ -251,7 +263,7 @@
           <V2.Boton tipo="secundario" chico onClick={function () { setTemas(temas.concat([temaVacio()])); }}>+ Agregar atributo</V2.Boton>
           {!validos.length && <V2.Boton tipo="secundario" chico onClick={function () { setTemas(copiaTemas(TEMAS_EJEMPLO)); setMsg({ tipo: "info", texto: "Se cargaron atributos de ejemplo. Adaptalos y tocá Guardar." }); }}>Cargar atributos de ejemplo</V2.Boton>}
           {validos.length > 0 && pesoTotal !== 100 && <V2.Boton tipo="secundario" chico onClick={function () { setMsg(null); setTemas(repartir(temas)); }}>Repartir en partes iguales</V2.Boton>}
-          <span className="v2-num" style={{ fontSize: 13, fontWeight: 700, color: pesoTotal === 100 ? V2.C.ok : V2.C.warn }}>Ponderación total: {pesoTotal} %{pesoTotal === 100 ? " ✓" : " (tiene que sumar 100 %)"}</span>
+          <span className="v2-num" style={{ fontSize: 13, fontWeight: 700, color: pesoTotal === 100 ? V2.C.ok : V2.C.warn }}>Ponderación total: {pesoTotal} %{pesoTotal === 100 ? " ✓" : " (debería sumar 100 %)"}</span>
           <span className="v2-sub">{validos.length} atributo{validos.length === 1 ? "" : "s"} · Para quitar uno, borrá su nombre.</span>
           {tipifs.error && <span style={{ fontSize: 12, color: V2.C.danger }}>No se pudieron cargar las categorías ({tipifs.error}).</span>}
         </div>
@@ -282,7 +294,7 @@
           {p && p.actualizadoEn && <span className="v2-sub" style={{ marginLeft: "auto" }}>Última modificación: {fmtFechaHora(p.actualizadoEn)} · {p.actualizadoPor || "—"}</span>}
         </div>
         {p && p.prompt && !p.temas && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este parámetro tenía solo un prompt de texto: quedó en el contexto. Cargá los atributos en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
-        {msg && <div style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
+        {msg && <div ref={msgRef} style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
       </V2.Tarjeta>
     </div>;
   }
