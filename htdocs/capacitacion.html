@@ -212,6 +212,18 @@ function cursoVisible(curso,user){
   if(!curso.activo) return false;
   const uid=userUid(user);
   if(Array.isArray(curso.asignadosA)&&curso.asignadosA.includes(uid)) return true;
+  // Modelo de la v2 (08/12/2026): tipo (inicial = ingresantes / constante = todos los gestores) y
+  // categoría (general, o cliente + cartera: solo los gestores de ese cliente y esa cartera).
+  if(curso.tipo||curso.categoria){
+    const tipo=curso.tipo||(curso.audiencia==="induccion"?"inicial":"constante");
+    if(tipo==="inicial"&&user.role!=="ingreso") return false;
+    if(tipo==="constante"&&user.role!=="gestor"&&user.role!=="ingreso") return false;
+    if(curso.categoria==="cartera"){
+      if(String(curso.cliente||curso.cartera||"")!==String(user.cliente||"")) return false;
+      if(curso.carteraNombre&&user.cartera&&String(curso.carteraNombre)!==String(user.cartera)) return false;
+    }
+    return true;
+  }
   if(curso.audiencia==="induccion") return user.role==="ingreso";
   if(curso.audiencia==="continua")  return user.role==="gestor"||user.role==="ingreso";
   if(curso.audiencia==="cartera")   return String(curso.cartera||"")===String(user.cliente||user.cartera||"");

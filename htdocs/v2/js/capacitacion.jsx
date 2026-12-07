@@ -122,14 +122,21 @@
     var segundos = mats.reduce(function (a, m) { return a + ((pm[m.id] && pm[m.id].segundos) || 0); }, 0);
     return { vistos: vistos, total: total, pct: pct, completo: (total === 0 || vistos === total) && examOk, examOk: examOk, sospechoso: sospechoso, segundos: segundos, examen: pc.examen || null };
   }
+  // Quién ve un material (igual que capacitacion.html, donde lo hacen los gestores):
+  // tipo inicial → gestores ingresantes; constante → todos los gestores; categoría con cliente
+  // (y cartera) → solo los gestores de ese cliente (y esa cartera, si el gestor la tiene cargada).
   function cursoVisible(curso, u) {
     if (!curso.activo) return false;
     var uid = u.uid;
     if (Array.isArray(curso.asignadosA) && curso.asignadosA.indexOf(uid) >= 0) return true;
-    if (curso.audiencia === "induccion") return u.role === "ingreso";
-    if (curso.audiencia === "continua") return u.role === "gestor" || u.role === "ingreso";
-    if (curso.audiencia === "cartera") return String(curso.cartera || "") === String(u.cliente || u.cartera || "");
-    return false;
+    var tipo = tipoMat(curso), cat = categoriaMat(curso);
+    if (tipo === "inicial" && u.role !== "ingreso") return false;
+    if (tipo === "constante" && u.role !== "gestor" && u.role !== "ingreso") return false;
+    if (cat === "cartera") {
+      if (String(clienteMat(curso)) !== String(u.cliente || "")) return false;
+      if (carteraMat(curso) && u.cartera && String(carteraMat(curso)) !== String(u.cartera)) return false;
+    }
+    return true;
   }
 
   // ── Datos ───────────────────────────────────────────────────────────────────────────────
@@ -279,21 +286,7 @@
               </select>
             </V2.Campo>
             <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
-            <V2.Boton tipo={c.activo ? "primario" : "secundario"} chico onClick={function () { set({ activo: !c.activo }); }}>{c.activo ? "✓ Activo" : "Inactivo"}</V2.Boton>
-          </div>
-          <div>
-            <div className="v2-sub" style={{ marginBottom: 4 }}>Asignación puntual (opcional, además de la audiencia): gestores puntuales para refuerzo. {c.asignadosA.length ? (c.asignadosA.length + " elegido(s).") : ""}</div>
-            <input value={qG} onChange={function (e) { setQG(e.target.value); }} placeholder="Buscar gestor…" style={Object.assign({}, V2.estiloInput, { marginBottom: 6 })} />
-            <div style={{ maxHeight: 130, overflowY: "auto", border: "1px solid " + V2.C.border, borderRadius: 8, padding: 8, display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {!gestoresF.length && <span className="v2-sub">Sin gestores.</span>}
-              {gestoresF.map(function (g) {
-                var on = c.asignadosA.indexOf(g.uid) >= 0;
-                return <V2.Chip key={g.uid} color={on ? V2.C.green : null}
-                  onClick={function () { set({ asignadosA: on ? c.asignadosA.filter(function (x) { return x !== g.uid; }) : c.asignadosA.concat([g.uid]) }); }}>
-                  {on ? "✓ " : ""}{g.name || g.user}{g.legajo ? (" (" + g.legajo + ")") : ""}
-                </V2.Chip>;
-              })}
-            </div>
+            {c.id && !c.activo && <V2.Boton tipo="secundario" chico title="Este material está inactivo: los gestores no lo ven" onClick={function () { set({ activo: true }); }}>Inactivo · activar</V2.Boton>}
           </div>
         </div>
       </V2.Tarjeta>

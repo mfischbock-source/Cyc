@@ -94,7 +94,188 @@
     </V2.Tarjeta>;
   }
 
+  // ═══ Gestores (08/12/2026) ════════════════════════════════════════════════════════════
+  // Cuentas de usuario y contraseña de la colección "usuarios" (role gestor | ingreso): con ellas
+  // los gestores entran a la versión anterior a hacer la capacitación. Cada gestor tiene cliente y
+  // cartera: el Material de capacitación con esa categoría le llega solo (ver cursoVisible).
+  // Alta: create_user.php (cuenta <usuario>@dasaargentina.com) + doc usuarios/<uid>, igual que la app anterior.
+  var ROLES_GESTOR = [{ v: "gestor", label: "Gestor" }, { v: "ingreso", label: "Gestor ingresante" }];
+  function claveAlAzar() {
+    var abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", out = "", buf = new Uint32Array(12);
+    try { window.crypto.getRandomValues(buf); } catch (e) { for (var k = 0; k < 12; k++) buf[k] = Math.floor(Math.random() * 1e9); }
+    for (var i = 0; i < 12; i++) out += abc[buf[i] % abc.length];
+    return out;
+  }
+  function carterasDe(catalogo, cli) { var x = (catalogo || []).filter(function (c) { return c.cliente === cli; })[0]; return x ? (x.carteras || []).map(function (ct) { return ct.nombre; }) : []; }
+
+  function SelectorClienteCartera(props) { // {cliente, cartera, catalogo, onChange({cliente, cartera}), compacto}
+    var clientes = (props.catalogo || []).map(function (x) { return x.cliente; });
+    if (props.cliente && clientes.indexOf(props.cliente) < 0) clientes.push(props.cliente);
+    var carteras = carterasDe(props.catalogo, props.cliente);
+    if (props.cartera && carteras.indexOf(props.cartera) < 0) carteras.push(props.cartera);
+    var car = props.cartera || (carteras.length === 1 ? carteras[0] : "");
+    var est = Object.assign({}, V2.estiloInput, props.compacto ? { padding: "4px 6px", fontSize: 12.5 } : {});
+    return <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <select aria-label="Cliente" value={props.cliente || ""} style={est}
+        onChange={function (e) { var v = e.target.value; props.onChange({ cliente: v, cartera: carterasDe(props.catalogo, v)[0] || "" }); }}>
+        <option value="">Elegí el cliente…</option>
+        {clientes.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
+      </select>
+      {props.cliente && carteras.length > 0 && <select aria-label="Cartera" value={car} style={est} onChange={function (e) { props.onChange({ cliente: props.cliente, cartera: e.target.value }); }}>
+        {!car && <option value="">Elegí la cartera…</option>}
+        {carteras.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
+      </select>}
+    </span>;
+  }
+
+  function NuevoGestor(props) { // {catalogo, existentes, onCerrar, onCreado}
+    var stF = useState({ name: "", user: "", legajo: "", neotelId: "", role: "gestor", cliente: "", cartera: "", pass: claveAlAzar() }); var f = stF[0], setF = stF[1];
+    var stE = useState(""); var err = stE[0], setErr = stE[1];
+    var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
+    var set = function (patch) { setErr(""); setF(Object.assign({}, f, patch)); };
+    var input = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box" });
+    var crear = function () {
+      var user = String(f.user || "").trim().toLowerCase();
+      if (!f.name.trim()) { setErr("Poné el nombre del gestor."); return; }
+      if (!/^[a-z0-9._-]{3,}$/.test(user)) { setErr("El usuario tiene que tener al menos 3 letras o números (sin espacios). Ej: juan.perez"); return; }
+      if ((props.existentes || []).some(function (g) { return String(g.user || "").toLowerCase() === user; })) { setErr("Ya hay un gestor con ese usuario."); return; }
+      if (!f.cliente) { setErr("Elegí el cliente del gestor."); return; }
+      if (!f.cartera && carterasDe(props.catalogo, f.cliente).length > 1) { setErr("Elegí la cartera del gestor."); return; }
+      var cartera = f.cartera || carterasDe(props.catalogo, f.cliente)[0] || "";
+      var email = user + "@dasaargentina.com";
+      setGuardando(true);
+      fetch("../create_user.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email, password: f.pass }) })
+        .then(function (r) { return r.json().catch(function () { return { error: "Respuesta inválida del servidor (" + r.status + ")" }; }); })
+        .then(function (d) {
+          if (d.error || !d.uid) throw new Error(d.error || "No se pudo crear la cuenta.");
+          var perfil = { name: f.name.trim(), user: user, legajo: f.legajo.trim(), mail: email, cliente: f.cliente, cartera: cartera, neotelId: String(f.neotelId || "").trim(),
+            role: f.role, estado: "activo", creadoEn: new Date().toISOString(), creadoPor: (V2.usuario && (V2.usuario.nombre || V2.usuario.email)) || "" };
+          return V2.db.collection("usuarios").doc(d.uid).set(perfil).then(function () { return perfil; });
+        })
+        .then(function (perfil) { setGuardando(false); props.onCreado(perfil, f.pass); })
+        .catch(function (e) { setGuardando(false); setErr((e && e.message) || String(e)); });
+    };
+    return <V2.Modal titulo="Nuevo gestor" onCerrar={props.onCerrar} ancho={620}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+        <V2.Campo etiqueta="Nombre y apellido"><input value={f.name} onChange={function (e) { set({ name: e.target.value }); }} placeholder="Ej: Juan Pérez" style={input} /></V2.Campo>
+        <V2.Campo etiqueta="Usuario (para entrar)"><input value={f.user} onChange={function (e) { set({ user: e.target.value }); }} placeholder="Ej: juan.perez" style={input} /></V2.Campo>
+        <V2.Campo etiqueta="Rol">
+          <select value={f.role} onChange={function (e) { set({ role: e.target.value }); }} style={input}>
+            {ROLES_GESTOR.map(function (r) { return <option key={r.v} value={r.v}>{r.label}</option>; })}
+          </select>
+        </V2.Campo>
+        <V2.Campo etiqueta="Legajo"><input value={f.legajo} onChange={function (e) { set({ legajo: e.target.value }); }} placeholder="Ej: G-041" style={input} /></V2.Campo>
+        <V2.Campo etiqueta="ID de Neotel"><input value={f.neotelId} onChange={function (e) { set({ neotelId: e.target.value.replace(/\D/g, "") }); }} placeholder="Ej: 1101" style={input} /></V2.Campo>
+        <V2.Campo etiqueta="Contraseña inicial">
+          <span style={{ display: "flex", gap: 6 }}><input value={f.pass} readOnly style={Object.assign({}, input, { fontFamily: "var(--mono)" })} />
+            <V2.Boton tipo="secundario" chico onClick={function () { set({ pass: claveAlAzar() }); }}>Otra</V2.Boton></span>
+        </V2.Campo>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Cliente y cartera</div>
+        <SelectorClienteCartera cliente={f.cliente} cartera={f.cartera} catalogo={props.catalogo} onChange={set} />
+        <div className="v2-sub" style={{ marginTop: 4 }}>El material de capacitación de ese cliente y esa cartera le llega solo.</div>
+      </div>
+      {err && <div style={{ marginTop: 10 }}><V2.Aviso tipo="error">{err}</V2.Aviso></div>}
+      <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+        <V2.Boton onClick={crear} disabled={guardando}>{guardando ? "Creando…" : "Crear gestor"}</V2.Boton>
+        <V2.Boton tipo="secundario" onClick={props.onCerrar}>Cancelar</V2.Boton>
+      </div>
+    </V2.Modal>;
+  }
+
+  function PanelGestores() {
+    var stL = useState(null); var lista = stL[0], setLista = stL[1];
+    var stC = useState([]); var catalogo = stC[0], setCatalogo = stC[1];
+    var stE = useState(""); var err = stE[0], setErr = stE[1];
+    var stQ = useState(""); var q = stQ[0], setQ = stQ[1];
+    var stFC = useState(""); var fCli = stFC[0], setFCli = stFC[1];
+    var stN = useState(false); var nuevo = stN[0], setNuevo = stN[1];
+    var stOk = useState(null); var ok = stOk[0], setOk = stOk[1];
+    var stF = useState({}); var errFila = stF[0], setErrFila = stF[1];
+
+    useEffect(function () {
+      V2.api(V2.config.api.catalogo, { accion: "clientes" }).then(function (d) { setCatalogo(d.clientes || []); }).catch(function () { setCatalogo([]); });
+      return V2.db.collection("usuarios").onSnapshot(function (sn) {
+        setLista(sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).filter(function (u) { return u.role === "gestor" || u.role === "ingreso"; }));
+        setErr("");
+      }, function (e) { setLista([]); setErr("No se pudieron cargar los gestores: " + ((e && e.message) || e)); });
+    }, []);
+
+    var guardar = function (g, cambios) {
+      setErrFila(function (p) { var n = Object.assign({}, p); delete n[g.id]; return n; });
+      V2.db.collection("usuarios").doc(g.id).set(Object.assign({}, cambios, { actualizadoEn: new Date().toISOString(), actualizadoPor: (V2.usuario && V2.usuario.email) || "" }), { merge: true })
+        .catch(function (e) { setErrFila(function (p) { var n = Object.assign({}, p); n[g.id] = "No se pudo guardar: " + ((e && e.message) || e); return n; }); });
+    };
+    var norm = function (s) { return String(s || "").toLowerCase(); };
+    if (lista === null) return <V2.Cargando texto="Cargando gestores…" />;
+    var visibles = lista.filter(function (g) {
+      if (fCli && g.cliente !== fCli) return false;
+      return !q.trim() || (norm(g.name) + " " + norm(g.user) + " " + norm(g.legajo) + " " + norm(g.neotelId)).indexOf(norm(q.trim())) >= 0;
+    }).sort(function (a, b) { return norm(a.name).localeCompare(norm(b.name)); });
+    var sinCartera = lista.filter(function (g) { return g.estado !== "inactivo" && (!g.cliente || (!g.cartera && carterasDe(catalogo, g.cliente).length > 1)); }).length;
+    var clientesUsados = []; lista.forEach(function (g) { if (g.cliente && clientesUsados.indexOf(g.cliente) < 0) clientesUsados.push(g.cliente); });
+    var est = Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 });
+
+    return <div>
+      {ok && <V2.Aviso tipo="ok" onCerrar={function () { setOk(null); }}>Se creó a <b>{ok.perfil.name}</b>. Para entrar a la capacitación: usuario <b className="v2-num">{ok.perfil.user}</b> · contraseña <b className="v2-num">{ok.pass}</b>. Pasásela ahora: no se vuelve a mostrar.</V2.Aviso>}
+      {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
+      {sinCartera > 0 && <V2.Aviso tipo="alerta">{sinCartera} gestor{sinCartera === 1 ? "" : "es"} sin cliente o cartera: no les llega el material de su cartera. Completalo en la grilla.</V2.Aviso>}
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+        <input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder="Buscar por nombre, usuario, legajo o ID…" style={Object.assign({}, V2.estiloInput, { minWidth: 260 })} />
+        <select aria-label="Filtrar por cliente" value={fCli} onChange={function (e) { setFCli(e.target.value); }} style={V2.estiloInput}>
+          <option value="">Todos los clientes</option>
+          {clientesUsados.sort().map(function (c) { return <option key={c} value={c}>{c}</option>; })}
+        </select>
+        <span className="v2-sub">{visibles.length} gestor{visibles.length === 1 ? "" : "es"}</span>
+        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setOk(null); setNuevo(true); }}>+ Nuevo gestor</V2.Boton></span>
+      </div>
+      {!visibles.length ? <div className="v2-sub" style={{ padding: 20 }}>{lista.length ? "Ningún gestor coincide con el filtro." : "Todavía no hay gestores. Creá el primero con “+ Nuevo gestor”."}</div>
+        : <div className="v2-tabla-caja">
+          <table className="v2-tabla v2-tarjetas">
+            <thead><tr><th>Gestor</th><th style={{ width: 170 }}>Rol</th><th>Cliente y cartera</th><th style={{ width: 110 }}>ID de Neotel</th><th style={{ width: 110 }}>Acceso</th></tr></thead>
+            <tbody>
+              {visibles.map(function (g) {
+                var activo = g.estado !== "inactivo";
+                return <React.Fragment key={g.id}>
+                  <tr className={activo ? "" : "v2-fila-sin"}>
+                    <td><div style={{ fontWeight: 700 }}>{g.name || g.user || "—"}</div><span className="v2-sub">{g.user || "—"}{g.legajo ? (" · " + g.legajo) : ""}</span></td>
+                    <td data-label="Rol"><select aria-label={"Rol de " + (g.name || g.user)} value={g.role} onChange={function (e) { guardar(g, { role: e.target.value }); }} style={est}>
+                      {ROLES_GESTOR.map(function (r) { return <option key={r.v} value={r.v}>{r.label}</option>; })}
+                    </select></td>
+                    <td data-label="Cliente y cartera"><SelectorClienteCartera compacto cliente={g.cliente || ""} cartera={g.cartera || ""} catalogo={catalogo} onChange={function (v) { guardar(g, v); }} /></td>
+                    <td data-label="ID de Neotel"><input aria-label={"ID de Neotel de " + (g.name || g.user)} defaultValue={g.neotelId || ""} onBlur={function (e) { var v = e.target.value.replace(/\D/g, ""); if (v !== String(g.neotelId || "")) guardar(g, { neotelId: v }); }} style={Object.assign({}, est, { width: 90 })} /></td>
+                    <td data-label="Acceso"><V2.Boton tipo={activo ? "secundario" : "primario"} chico onClick={function () { guardar(g, { estado: activo ? "inactivo" : "activo" }); }}>{activo ? "Desactivar" : "Activar"}</V2.Boton></td>
+                  </tr>
+                  {errFila[g.id] && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error">{errFila[g.id]}</V2.Aviso></td></tr>}
+                </React.Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>}
+      <div className="v2-sub" style={{ marginTop: 12, lineHeight: 1.6 }}><b>Gestor ingresante</b>: ve el material de tipo Inicial y Constante · <b>Gestor</b>: ve el de tipo Constante. En los dos casos, el material General y el de su cliente y cartera.</div>
+      {nuevo && <NuevoGestor catalogo={catalogo} existentes={lista} onCerrar={function () { setNuevo(false); }} onCreado={function (perfil, pass) { setNuevo(false); setOk({ perfil: perfil, pass: pass }); }} />}
+    </div>;
+  }
+
   function PantallaUsuarios() {
+    var stTab = useState("google"); var tab = stTab[0], setTab = stTab[1];
+    if (!V2.puede("usuarios")) return <V2.Aviso tipo="error">Tu rol no tiene permiso para administrar usuarios.</V2.Aviso>;
+    var boton = function (id, txt) {
+      var on = tab === id;
+      return <button type="button" onClick={function () { setTab(id); }} aria-pressed={on}
+        style={{ font: "inherit", fontSize: 13, fontWeight: 600, padding: "7px 14px", borderRadius: 8, cursor: "pointer", border: "1px solid " + (on ? V2.C.green : V2.C.border), background: on ? V2.C.green : V2.C.white, color: on ? "#fff" : V2.C.text }}>{txt}</button>;
+    };
+    return <div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+        {boton("google", "Supervisores y administradores")}
+        {boton("gestores", "Gestores")}
+      </div>
+      {tab === "google" ? <CuentasGoogle /> : <PanelGestores />}
+    </div>;
+  }
+
+  function CuentasGoogle() {
     var stLista = useState(null); var lista = stLista[0], setLista = stLista[1];
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
     var stFila = useState({}); var errFila = stFila[0], setErrFila = stFila[1];
