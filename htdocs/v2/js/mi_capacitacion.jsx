@@ -78,10 +78,10 @@
   // ── Estado de un examen para el gestor ─────────────────────────────────────────────────
   function progresoCursoDe(prog, curso) { return (prog && prog.cursos && prog.cursos[curso.id]) || {}; }
   function estadoExamen(curso, ex, i, prog, cfg) {
-    var x = V2.progresoExamen(progresoCursoDe(prog, curso), ex, i), usados = (x && x.intentos) || 0;
+    var x = V2.progresoExamen(progresoCursoDe(prog, curso), ex, i), usados = (x && x.intentos) || 0, max = V2.intentosExamen(ex, cfg);
     if (x && x.aprobado) return { rendible: false, aprobado: true, texto: "Aprobado · " + V2.textoNota(x.mejorNota || 0, cfg), usados: usados };
-    if (usados >= cfg.reintentos) return { rendible: false, sinIntentos: true, texto: "Sin intentos (" + usados + "/" + cfg.reintentos + ")", usados: usados };
-    return { rendible: true, texto: x ? ("Mejor nota " + V2.textoNota(x.mejorNota || 0, cfg) + " · " + usados + "/" + cfg.reintentos + " intentos") : "Sin rendir", usados: usados };
+    if (usados >= max) return { rendible: false, sinIntentos: true, texto: "Sin intentos (" + usados + "/" + max + ")", usados: usados };
+    return { rendible: true, texto: x ? ("Mejor nota " + V2.textoNota(x.mejorNota || 0, cfg) + " · " + usados + "/" + max + " intentos") : "Sin rendir", usados: usados };
   }
   // Todos los exámenes de una lista de materiales: [{curso, ex, i}]
   function paresExamen(cursos) {
@@ -301,7 +301,7 @@
           <div style={{ fontSize: 40, fontWeight: 800, color: ok ? V2.C.green : V2.C.danger }}>{V2.textoNota(res.nota, cfg)}</div>
           <div style={{ marginTop: 4 }}>{nivel && <V2.Chip color={nivel.color}>{nivel.nombre}</V2.Chip>} {!(nivel && /aprobad/i.test(nivel.nombre)) && <V2.Chip color={ok ? V2.C.green : V2.C.danger}>{ok ? "Aprobado" : "No aprobado"}</V2.Chip>}</div>
           <div className="v2-sub" style={{ marginTop: 8 }}>
-            {tipo === "multiple" ? (res.correctas + " de " + res.total + " correctas · ") : "Corregido con IA · "}{res.noContestadas ? (res.noContestadas + " sin contestar · ") : ""}para aprobar: {V2.textoNota(notaMin, cfg)} · intento {props.intento} de {cfg.reintentos}
+            {tipo === "multiple" ? (res.correctas + " de " + res.total + " correctas · ") : "Corregido con IA · "}{res.noContestadas ? (res.noContestadas + " sin contestar · ") : ""}para aprobar: {V2.textoNota(notaMin, cfg)} · intento {props.intento} de {V2.intentosExamen(ex, cfg)}
           </div>
           {res.comentarioGeneral && <div style={{ marginTop: 10, fontSize: 13.5 }}>{res.comentarioGeneral}</div>}
         </div>
@@ -334,7 +334,7 @@
       </div>;
     };
     var encabezado = <div className="v2-sub" style={{ marginBottom: 12 }}>
-      {V2.nombreTipoExamen(tipo)} · intento {props.intento} de {cfg.reintentos} · {preguntas.length} pregunta{preguntas.length === 1 ? "" : "s"} · aprobás con {V2.textoNota(notaMin, cfg)}
+      {V2.nombreTipoExamen(tipo)} · intento {props.intento} de {V2.intentosExamen(ex, cfg)} · {preguntas.length} pregunta{preguntas.length === 1 ? "" : "s"} · aprobás con {V2.textoNota(notaMin, cfg)}
       {tp ? (" · " + V2.textoTiempo(tp) + " por pregunta") : ""}
       {tipo === "desarrollo" && " · Respondé con tus palabras; lo corrige la IA."}
       {tipo === "audio" && " · Grabá tu respuesta a cada pregunta como si hablaras con un cliente; se transcribe y lo corrige la IA."}

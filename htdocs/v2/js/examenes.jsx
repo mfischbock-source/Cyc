@@ -102,9 +102,10 @@
             <input type="number" min={esc100 ? 10 : 1} max={esc100 ? 100 : 10} step={esc100 ? 5 : 0.5} value={esc100 ? aprobDesde : c.notaMinima}
               onChange={function (e) { var v = +e.target.value || 0; set({ notaMinima: esc100 ? v / 10 : v }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
           </V2.Campo>
-          <V2.Campo etiqueta="Intentos por examen">
+          <V2.Campo etiqueta="Intentos por examen (general)">
             <input type="number" min="1" max="20" value={c.reintentos} onChange={function (e) { set({ reintentos: Math.round(+e.target.value || 0) }); }} style={Object.assign({}, V2.estiloInput, { width: 80 })} />
           </V2.Campo>
+          <span className="v2-sub" style={{ alignSelf: "flex-end", maxWidth: 280 }}>Cada examen puede tener su propia cantidad en el editor del material; si no, usa esta.</span>
         </div>
         <div style={{ fontSize: 12, fontWeight: 600, color: V2.C.muted, marginBottom: 6 }}>Niveles de nota</div>
         <div className="v2-sub" style={{ marginBottom: 8 }}>Cómo se nombra cada tramo de nota en los resultados y en Seguimiento. Aprobar o no lo decide la nota mínima.</div>

@@ -27,12 +27,14 @@ V2.config = {
     zip: "api/zip.php",
     transcribir: "../transcribir.php",
     analizar: "../analizar.php",
-    audio: "../audio.php"
+    audio: "../audio.php",
+    audioManual: "../audio_manual.php"   // audios cargados a mano en Buscar y analizar (08/12/2026)
   },
   // Colecciones de Firestore del v2 (NUEVAS: no tocan las del frontend anterior ni del cron)
   col: {
     metodos: "metodos_analisis",   // métodos de análisis (título + prompt)
     resultados: "analisis_v2",     // un doc por grabación × método: id = <grabacion>__<metodoId>
+    audiosManuales: "audios_manuales", // audios subidos a mano: id = <grabacion> (man_AAAAMM_xxx.ext)
     usuarios: "usuarios",          // solo lectura (nombres de operadores, perfil del logueado)
     agentesViejos: "agentes_ia",   // solo lectura (importar rúbricas al crear métodos)
     analisisViejos: "analisis_llamadas", // solo lectura (reusar transcripciones ya pagadas)
@@ -90,7 +92,11 @@ V2.primeroDeMes = function () { return V2.hoy().slice(0, 8) + "01"; };
 V2.fmtFecha = function (iso) { var s = String(iso || ""); return s.length >= 10 ? (s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4)) : "—"; };
 V2.scoreColor = function (s) { return s >= 90 ? C.green : s >= 80 ? C.light : s >= 70 ? C.warn : C.danger; };
 V2.scoreLabel = function (s) { return s >= 90 ? "Excelente" : s >= 80 ? "Muy bueno" : s >= 70 ? "Bueno" : "Regular"; };
-V2.urlAudio = function (grabacion) { return V2.config.api.audio + "?file=" + encodeURIComponent(grabacion) + "&token=" + V2.config.audioToken; };
+// Audio cargado a mano (audio_manual.php) vs. grabación del NAS (audio.php).
+V2.esAudioManual = function (grabacion) { return /^man_\d{6}_[a-f0-9]{20}\.[a-z0-9]+$/.test(String(grabacion || "")); };
+V2.urlAudio = function (grabacion) {
+  if (V2.esAudioManual(grabacion)) return V2.config.api.audioManual + "?f=" + encodeURIComponent(grabacion);
+  return V2.config.api.audio + "?file=" + encodeURIComponent(grabacion) + "&token=" + V2.config.audioToken; };
 V2.idResultado = function (grabacion, metodoId) { return String(grabacion) + "__" + String(metodoId); };
 // Id estable de un cliente (doc de parametros_cliente y metodoId "param-<slug>" de sus resultados).
 V2.slugCliente = function (cliente) {
@@ -522,6 +528,12 @@ V2.textoTiempo = function (seg) {
   seg = Math.round(+seg || 0); if (!seg) return "Sin límite";
   var m = Math.floor(seg / 60), s = seg % 60;
   return m ? (m + " min" + (s ? " " + s + " s" : "")) : (s + " s");
+};
+// Intentos permitidos de un examen: los suyos (examen.intentos, 08/12/2026) o los generales de
+// Configuración → Corrección y notas de examen (cap2_config/global.reintentos).
+V2.intentosExamen = function (ex, cfg) {
+  var n = Math.round(+((ex && ex.intentos) || 0));
+  return n > 0 ? n : ((cfg || V2.configExamen || {}).reintentos || 3);
 };
 V2.progresoExamen = function (pc, ex, i) {
   var m = (pc && pc.examenes) || {};

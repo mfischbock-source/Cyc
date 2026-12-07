@@ -264,6 +264,7 @@
       </div>
 
       <div className="v2-facetas-acciones">
+        {props.onCargarManual && <V2.Boton tipo="secundario" onClick={props.onCargarManual} title="Subir audios que no están en Neotel para verlos en la grilla y analizarlos">⬆ Cargar audio manual</V2.Boton>}
         <V2.Boton tipo="secundario" onClick={props.onLimpiar}>Limpiar</V2.Boton>
         <V2.Boton onClick={props.onBuscar} disabled={!!errDias || !!errDeudor || props.buscando} style={{ minWidth: 160 }}>{props.buscando ? "Buscando…" : "Buscar"}</V2.Boton>
       </div>
@@ -394,7 +395,9 @@
         <td>{f.sinGrabacion ? <span className="v2-sub" title="No hay grabación para esta llamada">sin grabación</span>
           : <BotonPlay activo={exp} onClick={props.onTogglePlay} />}</td>
         <td>{f.cliente || "—"}{f.cartera ? <span className="v2-sub">{f.cartera}</span> : null}</td>
-        <td data-label="Fecha" className="v2-num">{fmtFechaHora(f.inicio)}<span className="v2-sub v2-num">ID {f.idLlamada || "—"}</span></td>
+        <td data-label="Fecha" className="v2-num">{fmtFechaHora(f.inicio)}{f.manual
+          ? <span className="v2-sub" title={"Cargado a mano" + (f.nombreArchivo ? (": " + f.nombreArchivo) : "") + (f.subidoPor ? (" · por " + f.subidoPor) : "") + (f.observacion ? (" · " + f.observacion) : "")}><V2.Chip color={V2.C.info || V2.C.green}>Manual</V2.Chip></span>
+          : <span className="v2-sub v2-num">ID {f.idLlamada || "—"}</span>}</td>
         <td data-label="Duración" className="v2-num">{V2.fmtDur(f.durSeg)}</td>
         <td data-label="Tipificación">{f.tipif ? <span className="v2-tip">{f.tipif}</span> : <span className="v2-sub">—</span>}</td>
         <td data-label="Deudor" title={"DNI " + (f.dni || "—") + (f.cuentaLabel ? (" · " + f.cuentaLabel) : "")}>
@@ -762,6 +765,158 @@
 
   // ═══════════════════════════ Componente principal ═══════════════════════════════════════
 
+  // ── Cargar audio manual (08/12/2026) ────────────────────────────────────────────────────
+  // Sube uno o varios audios a ../audio_manual.php y guarda sus datos en Firestore
+  // (audios_manuales/{grabacion}); al buscar aparecen en la grilla junto con los de Neotel.
+  var EXT_MANUAL = ["wav", "mp3", "m4a", "ogg", "webm", "opus"];
+  function duracionArchivo(file) {   // segundos, o null (no usa <audio>: la CSP no deja reproducir blobs)
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || file.size > 80 * 1024 * 1024) return Promise.resolve(null);
+    return file.arrayBuffer().then(function (buf) {
+      var ac = new AC();
+      return new Promise(function (ok) { ac.decodeAudioData(buf, function (b) { ok(b.duration); ac.close(); }, function () { ok(null); ac.close(); }); });
+    }).catch(function () { return null; });
+  }
+  function subirAudioManual(file) {
+    var fd = new FormData(); fd.append("accion", "subir"); fd.append("audio", file, file.name);
+    return fetch(V2.config.api.audioManual, { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
+      return r.json().catch(function () { return { error: r.status === 413 ? "El archivo es más grande de lo que acepta el servidor." : ("Respuesta inválida del servidor (HTTP " + r.status + ").") }; }).then(function (j) {
+        if (!r.ok || j.error || !j.grabacion) throw new Error(j.error || ("Error " + r.status));
+        return j;
+      });
+    });
+  }
+  function ahoraHHMM() { var d = new Date(); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+
+  function ModalAudioManual(props) { // {catalogo, mapaOps, tipifs, onCerrar, onListo(fecha)}
+    var stA = useState([]); var archivos = stA[0], setArchivos = stA[1];      // [{file, dur, estado, error, grabacion}]
+    var stD = useState({ cliente: "", crm: "", fecha: V2.hoy(), hora: ahoraHHMM(), usuario: "", tipif: "", titular: "", dni: "", observacion: "" });
+    var d = stD[0], setD = stD[1];
+    var stS = useState(false); var subiendo = stS[0], setSubiendo = stS[1];
+    var stE = useState(""); var err = stE[0], setErr = stE[1];
+    var stH = useState(false); var hecho = stH[0], setHecho = stH[1];
+    var fileRef = useRef(null);
+    var set = function (k, v) { setD(function (x) { var n = Object.assign({}, x); n[k] = v; if (k === "cliente") n.crm = ""; return n; }); };
+    var cli = (props.catalogo || []).filter(function (c) { return c.cliente === d.cliente; })[0];
+    var carteras = cli ? (cli.carteras || []) : [];
+    var ops = Object.keys(props.mapaOps || {}).map(function (id) { return { id: id, nombre: props.mapaOps[id].nombre || id }; })
+      .sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
+    var agregar = function (lista) {
+      var nuevos = [], malos = [];
+      Array.prototype.forEach.call(lista || [], function (f) {
+        var ext = String(f.name.split(".").pop() || "").toLowerCase();
+        if (EXT_MANUAL.indexOf(ext) < 0) malos.push(f.name); else nuevos.push({ file: f, dur: null, estado: "listo", error: "" });
+      });
+      setErr(malos.length ? ("No se agregaron (formato no admitido): " + malos.join(", ") + ". Se aceptan " + EXT_MANUAL.join(", ") + ".") : "");
+      setArchivos(function (a) { return a.concat(nuevos); });
+      nuevos.forEach(function (n) { duracionArchivo(n.file).then(function (s) { setArchivos(function (a) { return a.map(function (x) { return x === n ? Object.assign(n, { dur: s }) : x; }); }); }); });
+    };
+    var pendientes = archivos.filter(function (a) { return a.estado !== "ok"; });
+    var subir = function () {
+      setErr("");
+      if (!pendientes.length) { setErr("Elegí al menos un audio."); return; }
+      if (!d.cliente) { setErr("Elegí el cliente: el análisis usa los parámetros de ese cliente."); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d.fecha)) { setErr("Poné la fecha de la llamada."); return; }
+      setSubiendo(true);
+      var cart = carteras.filter(function (c) { return c.crm === d.crm; })[0];
+      var uno = function (k) {
+        if (k >= pendientes.length) { setSubiendo(false); setHecho(true); return; }
+        var a = pendientes[k];
+        var marcar = function (patch) { setArchivos(function (l) { return l.map(function (x) { return x === a ? Object.assign(a, patch) : x; }); }); };
+        marcar({ estado: "subiendo", error: "" });
+        subirAudioManual(a.file).then(function (j) {
+          var doc = { grabacion: j.grabacion, manual: true, nombreArchivo: a.file.name, bytes: j.bytes || a.file.size, durSeg: a.dur ? Math.round(a.dur) : null,
+            cliente: d.cliente, crm: d.crm || "", cartera: cart ? cart.nombre : "", fecha: d.fecha, inicio: d.fecha + " " + (d.hora || "00:00") + ":00",
+            usuario: d.usuario || "", tipif: d.tipif.trim(), titular: d.titular.trim(), dni: d.dni.replace(/\D/g, ""), observacion: d.observacion.trim(),
+            subidoPor: (V2.usuario && (V2.usuario.email || V2.usuario.nombre)) || "", subidoEn: new Date().toISOString() };
+          return V2.db.collection(V2.config.col.audiosManuales).doc(j.grabacion).set(doc).then(function () { marcar({ estado: "ok", grabacion: j.grabacion }); })
+            .catch(function (e) { throw new Error("El audio se subió, pero no se pudieron guardar sus datos en la base (" + ((e && e.message) || e) + ")."); });
+        }).catch(function (e) { marcar({ estado: "error", error: (e && e.message) || String(e) }); })
+          .then(function () { uno(k + 1); });
+      };
+      uno(0);
+    };
+    var okN = archivos.filter(function (a) { return a.estado === "ok"; }).length;
+    var errN = archivos.filter(function (a) { return a.estado === "error"; }).length;
+    var campo = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box" });
+    var MB = function (b) { return (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace(".", ",") + " MB"; };
+    return <V2.Modal titulo="Cargar audio manual" onCerrar={function () { if (!subiendo) props.onCerrar(); }} ancho={760}>
+      <div className="v2-sub" style={{ marginBottom: 10 }}>Subí grabaciones que no están en Neotel (por ejemplo, de otro sistema o de un celular). Quedan en el servidor y, al buscar con un período que incluya su fecha, aparecen en la grilla marcadas como <b>Manual</b> para escucharlas y analizarlas como cualquier otra. Se aceptan {EXT_MANUAL.join(", ")} (hasta 25 MB para poder transcribirlas).</div>
+
+      <input ref={fileRef} type="file" multiple accept={EXT_MANUAL.map(function (e) { return "." + e; }).join(",") + ",audio/*"} style={{ display: "none" }}
+        onChange={function (e) { agregar(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
+      <div onDragOver={function (e) { e.preventDefault(); }} onDrop={function (e) { e.preventDefault(); if (!subiendo) agregar(e.dataTransfer.files); }}
+        style={{ border: "1.5px dashed " + V2.C.border, borderRadius: 12, padding: 14, textAlign: "center", background: V2.C.bg, marginBottom: 12 }}>
+        <V2.Boton tipo="secundario" disabled={subiendo} onClick={function () { if (fileRef.current) fileRef.current.click(); }}>Elegir audios…</V2.Boton>
+        <span className="v2-sub" style={{ display: "inline", marginLeft: 8 }}>o arrastralos acá</span>
+        {archivos.length > 0 && <div style={{ marginTop: 10, textAlign: "left" }}>
+          {archivos.map(function (a, i) {
+            return <div key={i} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 8px", borderRadius: 8, background: V2.C.white, marginBottom: 4, fontSize: 13 }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }} title={a.file.name}>🎧 {a.file.name}</span>
+              <span className="v2-sub v2-num" style={{ display: "inline" }}>{MB(a.file.size)}{a.dur ? (" · " + V2.fmtDur(Math.round(a.dur))) : ""}</span>
+              {a.file.size > 25 * 1048576 && a.estado !== "ok" && <V2.Chip color={V2.C.warn || V2.C.danger}>más de 25 MB: no se va a poder transcribir</V2.Chip>}
+              {a.estado === "subiendo" && <span className="v2-sub" style={{ display: "inline" }}>⏳ subiendo…</span>}
+              {a.estado === "ok" && <V2.Chip color={V2.C.green}>✓ Cargado</V2.Chip>}
+              {a.estado === "error" && <span style={{ color: V2.C.danger, fontSize: 12.5 }}>✗ {a.error}</span>}
+              {a.estado !== "ok" && a.estado !== "subiendo" && !subiendo && <V2.Boton tipo="link" chico title="Quitar" onClick={function () { setArchivos(archivos.filter(function (x) { return x !== a; })); }}>✕</V2.Boton>}
+            </div>;
+          })}
+        </div>}
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Datos de la llamada <span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>(valen para todos los audios de esta carga)</span></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginBottom: 12 }}>
+        <V2.Campo etiqueta="Cliente *"><select value={d.cliente} disabled={subiendo} onChange={function (e) { set("cliente", e.target.value); }} style={campo}>
+          <option value="">Elegí el cliente…</option>
+          {(props.catalogo || []).map(function (c) { return <option key={c.cliente} value={c.cliente}>{c.cliente}</option>; })}
+        </select></V2.Campo>
+        <V2.Campo etiqueta="Cartera"><select value={d.crm} disabled={subiendo || !carteras.length} onChange={function (e) { set("crm", e.target.value); }} style={campo}>
+          <option value="">{carteras.length ? "Sin especificar" : "—"}</option>
+          {carteras.map(function (c) { return <option key={c.crm} value={c.crm}>{c.nombre}</option>; })}
+        </select></V2.Campo>
+        <V2.Campo etiqueta="Fecha de la llamada *"><input type="date" value={d.fecha} max={V2.hoy()} disabled={subiendo} onChange={function (e) { set("fecha", e.target.value); }} style={campo} /></V2.Campo>
+        <V2.Campo etiqueta="Hora"><input type="time" value={d.hora} disabled={subiendo} onChange={function (e) { set("hora", e.target.value); }} style={campo} /></V2.Campo>
+        <V2.Campo etiqueta="Gestor"><select value={d.usuario} disabled={subiendo} onChange={function (e) { set("usuario", e.target.value); }} style={campo}>
+          <option value="">Sin especificar</option>
+          {ops.map(function (o) { return <option key={o.id} value={o.id}>{o.nombre} ({o.id})</option>; })}
+        </select></V2.Campo>
+        <V2.Campo etiqueta="Tipificación"><input list="manual-tipifs" value={d.tipif} disabled={subiendo} placeholder="Ej.: PROMESA DE PAGO" onChange={function (e) { set("tipif", e.target.value); }} style={campo} />
+          <datalist id="manual-tipifs">{(props.tipifs || []).map(function (t) { return <option key={t.tipif} value={t.tipif} />; })}</datalist></V2.Campo>
+        <V2.Campo etiqueta="Deudor (nombre)"><input value={d.titular} disabled={subiendo} onChange={function (e) { set("titular", e.target.value); }} style={campo} /></V2.Campo>
+        <V2.Campo etiqueta="DNI del deudor"><input value={d.dni} inputMode="numeric" disabled={subiendo} onChange={function (e) { set("dni", e.target.value); }} style={campo} /></V2.Campo>
+      </div>
+      <V2.Campo etiqueta="Observación (opcional)"><input value={d.observacion} disabled={subiendo} placeholder="Ej.: grabación de celular del supervisor" onChange={function (e) { set("observacion", e.target.value); }} style={campo} /></V2.Campo>
+      <div className="v2-sub" style={{ margin: "6px 0 10px" }}>La tipificación decide qué atributos del parámetro del cliente se evalúan (igual que en las llamadas de Neotel).</div>
+
+      {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
+      {hecho && !subiendo && <V2.Aviso tipo={errN ? "alerta" : "ok"}>{okN} audio(s) cargado(s){errN ? (" · " + errN + " con error (podés reintentar)") : ""}. Tocá “Ver en la grilla” para buscarlos.</V2.Aviso>}
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        <V2.Boton tipo="secundario" disabled={subiendo} onClick={props.onCerrar}>{okN ? "Cerrar" : "Cancelar"}</V2.Boton>
+        {okN > 0 && !subiendo && <V2.Boton tipo="secundario" onClick={function () { props.onListo(d.fecha); }}>Ver en la grilla</V2.Boton>}
+        <V2.Boton disabled={subiendo || !pendientes.length} onClick={subir}>{subiendo ? "Subiendo…" : (errN && hecho ? "Reintentar" : ("Cargar " + (pendientes.length || "") + " audio" + (pendientes.length === 1 ? "" : "s")))}</V2.Boton>
+      </div>
+    </V2.Modal>;
+  }
+
+  // Filtra los audios cargados a mano con los mismos filtros de la búsqueda (se hace acá: son pocos).
+  function filtrarManuales(lista, body) {
+    var nombre = V2.normTipif(body.deudor || ""), nums = body.numeros || [];
+    var tipifs = (body.tipifs || []).map(V2.normTipif);
+    return lista.filter(function (f) {
+      if ((body.clientes || []).length && body.clientes.indexOf(f.cliente) < 0) return false;
+      if ((body.crms || []).length && body.crms.indexOf(f.crm) < 0) return false;
+      if (tipifs.length && tipifs.indexOf(V2.normTipif(f.tipif)) < 0) return false;
+      if ((body.gestores || []).length && body.gestores.map(String).indexOf(String(f.usuario)) < 0) return false;
+      if (nombre && V2.normTipif(f.titular).indexOf(nombre) < 0) return false;
+      if (nums.length && nums.indexOf(String(f.dni || "")) < 0) return false;
+      return true;
+    }).sort(function (a, b) { return String(b.inicio).localeCompare(String(a.inicio)); });
+  }
+  function buscarManuales(body) {
+    return V2.db.collection(V2.config.col.audiosManuales).where("fecha", ">=", body.desde).where("fecha", "<=", body.hasta).get()
+      .then(function (sn) { return filtrarManuales(sn.docs.map(function (x) { return Object.assign({}, x.data(), { manual: true, grabacion: x.id }); }), body); });
+  }
+
   function PantallaBuscar() {
     var mapaOps = V2.useOperadores();
     V2.useNiveles();   // re-pinta las calificaciones si cambian en Configuración
@@ -808,6 +963,7 @@
     var enCursoRef = useRef({});   // grabaciones en proceso (lock contra análisis duplicados)
 
     var stModal = useState(null); var modal = stModal[0], setModal = stModal[1];
+    var stManual = useState(false); var cargaManual = stManual[0], setCargaManual = stManual[1];
     var stDescargando = useState(null); var descargando = stDescargando[0], setDescargando = stDescargando[1];
 
     useEffect(function () {
@@ -839,14 +995,15 @@
     var conteosClientes = (resultado && resultado.conteos && resultado.conteos.clientes) || null;
     var carterasIndex = {}; carterasDisponibles(catalogoClientes, []).forEach(function (c) { carterasIndex[c.crm] = c; });
 
-    var armarBody = function (pagina) {
-      var sepD = separarDeudor(filtros.deudor);
+    var armarBody = function (pagina, fOverride) {
+      var fl = fOverride || filtros;   // OJO: no redeclarar "filtros" acá (var se iza y quedaría undefined)
+      var sepD = separarDeudor(fl.deudor);
       var numerosFinal = parseNumerosMasivo((numerosTexto || "") + " " + sepD.numeros.join(" "));
       return {
-        clientes: filtros.clientes, crms: filtros.crms,
-        desde: filtros.desde, hasta: filtros.hasta,
-        tipifs: filtros.tipifs.length ? filtros.tipifs : undefined,
-        gestores: (filtros.gestores || []).length ? filtros.gestores : undefined,
+        clientes: fl.clientes, crms: fl.crms,
+        desde: fl.desde, hasta: fl.hasta,
+        tipifs: fl.tipifs.length ? fl.tipifs : undefined,
+        gestores: (fl.gestores || []).length ? fl.gestores : undefined,
         deudor: sepD.nombre || undefined,
         numeros: numerosFinal.length ? numerosFinal : undefined,
         pagina: pagina || 1, porPagina: POR_PAGINA
@@ -855,12 +1012,24 @@
 
     // Buscar NO trae ni muestra análisis: el resultado aparece recién cuando se analiza la llamada
     // (con "Analizar" en la fila o tildando varias). Si ese mismo análisis ya existía, se reusa sin pagar.
-    var ejecutarBusqueda = function (pagina) {
+    // Los audios cargados a mano (audios_manuales) van arriba de la página 1, con los mismos filtros.
+    var ejecutarBusqueda = function (pagina, fOverride) {
       setErrBusq(""); setBuscando(true);
-      var body = armarBody(pagina);
-      V2.api(V2.config.api.buscar, body, 60000).then(function (d) {
-        setResultado(d); setBuscando(false);
-      }).catch(function (e) { setBuscando(false); setErrBusq((e && e.message) || "Error buscando."); });
+      var body = armarBody(pagina, fOverride);
+      var pMan = (body.pagina || 1) === 1 ? buscarManuales(body).catch(function (e) { return { error: (e && e.message) || String(e) }; }) : Promise.resolve([]);
+      var pNeo = V2.api(V2.config.api.buscar, body, 60000).then(function (d) { return { d: d }; }, function (e) { return { error: (e && e.message) || "Error buscando." }; });
+      Promise.all([pNeo, pMan]).then(function (rr) {
+        var neo = rr[0], man = rr[1];
+        var manFilas = Array.isArray(man) ? man : [];
+        var errs = [];
+        if (neo.error) errs.push(neo.error);
+        if (!Array.isArray(man)) errs.push("No se pudieron leer los audios cargados a mano: " + man.error);
+        var d = neo.d || { filas: [], total: 0, pagina: 1, porPagina: POR_PAGINA, hayMas: false, ms: 0 };
+        if (manFilas.length) d = Object.assign({}, d, { filas: manFilas.concat(d.filas || []), total: (d.total || 0) + manFilas.length, manuales: manFilas.length });
+        setResultado(neo.d || manFilas.length ? d : null);
+        setBuscando(false);
+        if (errs.length) setErrBusq(errs.join(" · ") + (neo.error && manFilas.length ? " (se muestran solo los audios cargados a mano)" : ""));
+      });
     };
 
     var onBuscar = function () { ejecutarBusqueda(1); };
@@ -929,7 +1098,10 @@
         return V2.db.collection(V2.config.col.resultados).where("grabacion", "==", fila.grabacion).limit(1).get().then(function (sn) {
           var conTexto = sn.docs.filter(function (d) { return d.data().transcripcion; })[0];
           if (conTexto) return { transcripcion: conTexto.data().transcripcion, motor: conTexto.data().motorTranscripcion || "reuso" };
-          return V2.api(V2.config.api.transcribir, { file: fila.grabacion, motor: "openai" }, 240000).then(function (dt) {
+          var pedido = V2.esAudioManual(fila.grabacion)
+            ? V2.api(V2.config.api.audioManual, { accion: "transcribir", file: fila.grabacion }, 300000)
+            : V2.api(V2.config.api.transcribir, { file: fila.grabacion, motor: "openai" }, 240000);
+          return pedido.then(function (dt) {
             if (dt.codigo === "openai_sin_credito") setAvisoGeneral("⚠ OpenAI sin crédito: esta llamada se transcribió con el modelo gratis del servidor (más lento y de menor calidad). Recargá el crédito de OpenAI.");
             if (dt.calidad && dt.calidad.valida === false) { var err = new Error(dt.calidad.motivo || "motivo desconocido"); err.defectuosa = true; throw err; }
             return { transcripcion: dt.transcripcion, motor: dt.motor || "openai" };
@@ -1095,7 +1267,8 @@
         <PanelFiltros filtros={filtros} setFiltros={setFiltros} catalogo={catalogoClientes} conteosClientes={conteosClientes} mapaOps={mapaOps}
           tipifsCat={tipifsParaMostrar} cargandoTipifs={cargandoTipifs}
           numerosTexto={numerosTexto} setNumerosTexto={setNumerosTexto} onCargarArchivo={onCargarArchivo} msgCarga={msgCarga}
-          onBuscar={onBuscar} onLimpiar={onLimpiar} buscando={buscando} />
+          onBuscar={onBuscar} onLimpiar={onLimpiar} buscando={buscando}
+          onCargarManual={V2.puede("analizar") ? function () { setCargaManual(true); } : null} />
 
         <div style={{ minWidth: 0 }}>
           {pedido && pedido.etiqueta && <V2.Aviso tipo="info">Llamadas de <b>{pedido.etiqueta}</b> buscadas directo en Neotel: están todas, las haya analizado o no el cron. Tocá “Analizar” en las que quieras.</V2.Aviso>}
@@ -1151,6 +1324,12 @@
         </div>
       </div>
 
+      {cargaManual && <ModalAudioManual catalogo={catalogoClientes} mapaOps={mapaOps} tipifs={tipifsCat} onCerrar={function () { setCargaManual(false); }}
+        onListo={function (fecha) {
+          // Busca con un período que incluya la fecha de lo cargado (sin tocar los demás filtros).
+          var nf = Object.assign({}, filtros, { desde: fecha < filtros.desde ? fecha : filtros.desde, hasta: fecha > filtros.hasta ? fecha : filtros.hasta });
+          setFiltros(nf); setCargaManual(false); ejecutarBusqueda(1, nf);
+        }} />}
       {modal && <ModalScore resultado={modal.resultado} fila={modal.fila} lista={modal.lista} onElegir={function (r) { setModal(Object.assign({}, modal, { resultado: r })); }} mapaOps={mapaOps} onCerrar={function () { setModal(null); }} />}
       {listado && V2.ModalListado && <V2.ModalListado items={listado.items} sinAnalisis={listado.sinAnalisis} mapaOps={mapaOps} onCerrar={function () { setListado(null); }} />}
       {elegir && <ModalElegirAnalisis filas={elegir} parametros={par.lista} resolver={resolverMetodo}

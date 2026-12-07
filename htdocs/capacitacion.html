@@ -456,11 +456,11 @@ function MiCapacitacion({user}){
         <div style={{fontSize:26}}>📝</div>
         <div style={{flex:1,minWidth:180}}>
           <div style={{fontWeight:800,fontSize:15}}>Examen del curso</div>
-          <div style={{fontSize:12.5,color:C.muted}}>{pr.examen?`Mejor nota: ${(pr.examen.mejorNota||0).toFixed(1)}/10 · ${pr.examen.intentos||0}/${cfg.reintentos} intentos`:"Todavía no lo rendiste"} · aprobás con {c.evaluacion.notaMinima||cfg.notaMinima}</div>
+          <div style={{fontSize:12.5,color:C.muted}}>{pr.examen?`Mejor nota: ${(pr.examen.mejorNota||0).toFixed(1)}/10 · ${pr.examen.intentos||0}/${((+c.evaluacion.intentos>0)?+c.evaluacion.intentos:cfg.reintentos)} intentos`:"Todavía no lo rendiste"} · aprobás con {c.evaluacion.notaMinima||cfg.notaMinima}</div>
         </div>
         {pr.examen&&pr.examen.aprobado
           ?<Badge color={C.green}>✓ Aprobado</Badge>
-          :<Btn disabled={pr.examen&&(pr.examen.intentos||0)>=cfg.reintentos} onClick={()=>setQuiz({curso:c,nro:(pr.examen&&pr.examen.intentos||0)+1})}>{pr.examen&&(pr.examen.intentos||0)>=cfg.reintentos?"Sin intentos":"Rendir examen"}</Btn>}
+          :<Btn disabled={pr.examen&&(pr.examen.intentos||0)>=((+c.evaluacion.intentos>0)?+c.evaluacion.intentos:cfg.reintentos)} onClick={()=>setQuiz({curso:c,nro:(pr.examen&&pr.examen.intentos||0)+1})}>{pr.examen&&(pr.examen.intentos||0)>=((+c.evaluacion.intentos>0)?+c.evaluacion.intentos:cfg.reintentos)?"Sin intentos":"Rendir examen"}</Btn>}
       </div>}
 
       {player&&<Player material={player.material} yaVisto={!!((prog.cursos&&prog.cursos[player.curso.id]&&prog.cursos[player.curso.id].materiales||{})[player.material.id])} onClose={()=>setPlayer(null)} onVisto={seg=>marcarVisto(player.curso,player.material,seg)}/>}

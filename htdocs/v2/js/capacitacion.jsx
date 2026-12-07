@@ -214,6 +214,7 @@
     }) };
     if (t !== "multiple" && ex.promptExtra) out.promptExtra = ex.promptExtra;
     out.tiempoPregunta = Math.max(0, Math.round(+ex.tiempoPregunta || 0));
+    out.intentos = Math.max(0, Math.min(20, Math.round(+ex.intentos || 0)));   // 0 = los de la configuración general
     return out;
   }
   function EditorExamen(props) { // {examen, indice, cfg, onChange(ex), onQuitar}
@@ -239,6 +240,12 @@
         <V2.Campo etiqueta={esc100 ? "Nota mínima para aprobar (10-100)" : "Nota mínima para aprobar (1-10)"}>
           <input type="number" min={esc100 ? 10 : 1} max={esc100 ? 100 : 10} step={esc100 ? 5 : 0.5} value={esc100 ? Math.round(ex.notaMinima * 10) : ex.notaMinima}
             onChange={function (e) { var v = +e.target.value || 0; if (esc100) v = v / 10; setEv({ notaMinima: Math.max(1, Math.min(10, v || cfgEx.notaMinima)) }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
+        </V2.Campo>
+        <V2.Campo etiqueta="Intentos permitidos">
+          <select value={+ex.intentos || 0} onChange={function (e) { setEv({ intentos: +e.target.value || 0 }); }} style={Object.assign({}, V2.estiloInput, { width: 190 })}>
+            <option value={0}>Como la config. general ({cfgEx.reintentos})</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map(function (n) { return <option key={n} value={n}>{n === 1 ? "1 intento" : (n + " intentos")}</option>; })}
+          </select>
         </V2.Campo>
         <span style={{ marginLeft: "auto" }}>
           {!quitando && <V2.Boton tipo="peligro" chico onClick={function () { setQuitando(true); }}>Quitar examen</V2.Boton>}
