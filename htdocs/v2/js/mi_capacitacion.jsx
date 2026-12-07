@@ -268,7 +268,7 @@
           {lista.map(function (c) {
             var pr = K().progresoCurso(c, prog), ee = estadoExamen(c, prog, cfg);
             var abrir = function () { setAbierto(c.id); };
-            return <tr key={c.id} className="v2k-fila" tabIndex={0} style={{ cursor: "pointer" }} onClick={abrir} onKeyDown={function (e) { if (e.key === "Enter") abrir(); }}>
+            return <tr key={c.id} className="v2k-fila" tabIndex={0} style={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={abrir} onKeyDown={function (e) { if (e.key === "Enter") abrir(); }}>
               <td data-label="Material"><b>{c.nombre}</b></td>
               <td data-label="Tipo">{K().tipoMat(c) === "inicial" ? "Inicial" : "Constante"}</td>
               <td data-label="Categoría">{K().textoCategoria(c)}</td>
@@ -321,7 +321,7 @@
           <tbody>
             {d.intentos.map(function (it) {
               var niv = V2.nivelNotaExamen(it.nota, cfg), ok = it.estado === "aprobado";
-              return <tr key={it._id}>
+              return <tr key={it._id} style={{ whiteSpace: "nowrap" }}>
                 <td data-label="Fecha">{fechaLocal(it.fechaHora || it.fecha)}</td>
                 <td data-label="Hora">{horaDe(it.fechaHora)}</td>
                 <td data-label="Material">{nombreDe(it.cursoId, it.cursoNombre)}</td>

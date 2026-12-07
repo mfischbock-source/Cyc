@@ -31,6 +31,7 @@
     return Object.assign({}, c, { tipo: t, categoria: cat, cliente: cli, carteraNombre: cat === "cartera" ? carteraMat(c) : "",
       audiencia: cat === "cartera" ? "cartera" : (t === "inicial" ? "induccion" : "continua"), cartera: cat === "cartera" ? cli : null });
   }
+  var CORTO_EXAMEN = { multiple: "Multiple choice", desarrollo: "A desarrollar", audio: "Respuesta en audio" };   // grilla en una línea
   function textoCategoria(c) { return categoriaMat(c) === "cartera" ? ((clienteMat(c) || "Sin cliente") + (carteraMat(c) ? (" · " + carteraMat(c)) : "")) : "General"; }
 
   // Carteras de un cliente según el catálogo de Neotel.
@@ -48,9 +49,9 @@
     var carteras = carterasDeCliente(props.catalogo, cli);
     if (car && carteras.indexOf(car) < 0) carteras.push(car);
     if (!car && carteras.length === 1) car = carteras[0];   // cliente con una sola cartera: va esa
-    var est = Object.assign({}, V2.estiloInput, props.compacto ? { padding: "4px 6px", fontSize: 12.5 } : {});
+    var est = Object.assign({}, V2.estiloInput, props.compacto ? { padding: "4px 6px", fontSize: 12.5, maxWidth: 165 } : {});
     var parar = function (e) { e.stopPropagation(); };
-    return <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} onClick={parar} onKeyDown={parar}>
+    return <span style={{ display: "flex", gap: 6, flexWrap: props.compacto ? "nowrap" : "wrap", alignItems: "center" }} onClick={parar} onKeyDown={parar}>
       <select aria-label="Categoría" value={cat === "cartera" ? cli : "general"} style={est}
         onChange={function (e) {
           var v = e.target.value;
@@ -516,14 +517,14 @@
       {!filtrados.length ? <V2.Tarjeta><div className="v2-sub" style={{ textAlign: "center", padding: 16 }}>{cursos.length ? "Ningún material coincide con el filtro." : "Todavía no hay material. Creá el primero con “+ Nuevo material”."}</div></V2.Tarjeta>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Material</th><th style={{ width: 150 }}>Tipo</th><th style={{ width: "34%" }}>Categoría</th><th style={{ width: 90 }}>Archivos</th><th style={{ width: 150 }}>Examen</th><th style={{ width: 48 }}></th></tr></thead>
+            <thead><tr><th>Material</th><th style={{ width: 130 }}>Tipo</th><th style={{ width: 330 }}>Categoría</th><th style={{ width: 80 }}>Archivos</th><th style={{ width: 200 }}>Examen</th><th style={{ width: 48 }}></th></tr></thead>
             <tbody>
               {filtrados.map(function (c) {
                 var mats = materialesDe(c);
                 return <React.Fragment key={c.id}>
                   <tr className="v2k-fila" tabIndex={0} role="button" aria-label={"Abrir " + c.nombre} style={c.activo ? {} : { opacity: 0.6 }}
                     onClick={function () { abrir(c); }} onKeyDown={function (e) { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrir(c); } }}>
-                    <td><div style={{ fontWeight: 700 }} title={c.activo ? "" : "Inactivo: los gestores no lo ven"}>{c.nombre}</div></td>
+                    <td><div style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 360 }} title={c.activo ? c.nombre : (c.nombre + " · Inactivo: los gestores no lo ven")}>{c.nombre}</div></td>
                     <td data-label="Tipo" onClick={function (e) { e.stopPropagation(); }}>
                       {puedeEditar ? <select aria-label={"Tipo de " + c.nombre} value={tipoMat(c)} onChange={function (e) { cambiarEnGrilla(c, { tipo: e.target.value }); }} onKeyDown={function (e) { e.stopPropagation(); }}
                         style={Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 })}>
@@ -535,7 +536,7 @@
                       {categoriaMat(c) === "cartera" && (!clienteMat(c) || (!carteraMat(c) && carterasDeCliente(catalogo, clienteMat(c)).length > 1)) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>{!clienteMat(c) ? "Elegí el cliente" : "Elegí la cartera"} para que se guarde</span>}
                     </td>
                     <td data-label="Archivos" className="v2-num">{mats.length}</td>
-                    <td data-label="Examen">{c.evaluacion ? <V2.Chip color={V2.C.ok}>Sí · {V2.nombreTipoExamen(V2.tipoExamen(c.evaluacion))} · {(c.evaluacion.preguntas || []).length} pregunta{(c.evaluacion.preguntas || []).length === 1 ? "" : "s"}</V2.Chip> : <span className="v2-sub" style={{ display: "inline" }}>No</span>}</td>
+                    <td data-label="Examen" style={{ whiteSpace: "nowrap" }}>{c.evaluacion ? <V2.Chip color={V2.C.ok} title={V2.nombreTipoExamen(V2.tipoExamen(c.evaluacion))}>{CORTO_EXAMEN[V2.tipoExamen(c.evaluacion)]} · {(c.evaluacion.preguntas || []).length} preg.</V2.Chip> : <span className="v2-sub" style={{ display: "inline" }}>No</span>}</td>
                     <td style={{ textAlign: "right" }}>
                       {puedeEditar && <button type="button" className="v2k-basurero" title={"Borrar " + c.nombre} aria-label={"Borrar " + c.nombre}
                         onClick={function (e) { e.stopPropagation(); setBorrando(c.id); }} onKeyDown={function (e) { e.stopPropagation(); }}>
