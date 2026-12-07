@@ -122,7 +122,7 @@
     return "";
   }
   function extDeMime(m) { m = String(m || ""); return /ogg/.test(m) ? "ogg" : /mp4|m4a|aac/.test(m) ? "m4a" : /wav/.test(m) ? "wav" : /mpeg|mp3/.test(m) ? "mp3" : "webm"; }
-  function Grabador(props) { // {maxSeg, valor: {blob, seg}|null, onChange(valor|null), deshabilitado}
+  function Grabador(props) { // {maxSeg, valor: {blob, seg}|null, onChange(valor|null), deshabilitado, cortar, onEstado(estado)}
     var stE = useState("listo"); var estado = stE[0], setEstado = stE[1];     // listo | pidiendo | grabando
     var stS = useState(0); var seg = stS[0], setSeg = stS[1];
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
@@ -135,6 +135,9 @@
     };
     useEffect(function () { return function () { var r = ref.current; if (r.rec && r.rec.state === "recording") { r.descartar = true; try { r.rec.stop(); } catch (e) {} } limpiar(); }; }, []);
     var detener = function () { var r = ref.current; if (r.rec && r.rec.state === "recording") r.rec.stop(); };
+    // Avisa si está grabando (el examen con tiempo espera a que termine) y corta cuando se lo piden.
+    useEffect(function () { if (props.onEstado) props.onEstado(estado); }, [estado]);
+    useEffect(function () { if (props.cortar) detener(); }, [props.cortar]);
     var iniciar = function () {
       setErr("");
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") { setErr("Este navegador no permite grabar audio. Probá con Chrome o Edge actualizados."); return; }
@@ -148,7 +151,7 @@
           var dur = r.seg; limpiar(); setEstado("listo");
           if (r.descartar) return;
           var blob = new Blob(partes, { type: rec.mimeType || mime || "audio/webm" });
-          if (blob.size < 1000 || dur < 1) { setErr("La grabación quedó vacía. Revisá el micrófono y volvé a grabar."); return; }
+          if (blob.size < 1000 || dur < 1) { setErr("La grabación quedó vacía. Revisá el micrófono y volvé a grabar."); if (props.onVacia) props.onVacia(); return; }
           props.onChange({ blob: blob, seg: dur });
         };
         rec.start(1000);
@@ -204,35 +207,64 @@
     var c = props.curso, ex = props.examen, cfg = props.cfg, tipo = ex.tipo;
     var preguntas = ex.preguntas || [];
     var notaMin = ex.notaMinima || cfg.notaMinima;
+    var tp = Math.max(0, Math.round(+ex.tiempoPregunta || 0));      // segundos por pregunta (0 = sin límite)
+    var maxGrab = tp ? Math.min(cfg.tipos.audio.maxSegundos, tp) : cfg.tipos.audio.maxSegundos;
     var stR = useState({}); var resp = stR[0], setResp = stR[1];
     var stE = useState(null); var res = stE[0], setRes = stE[1];
     var stG = useState(""); var enviando = stG[0], setEnviando = stG[1];
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
-    var contesta = function (i) { var v = resp[i]; return tipo === "multiple" ? v !== undefined : tipo === "desarrollo" ? !!String(v || "").trim() : !!v; };
+    // Con tiempo: de a una pregunta, cuenta regresiva y sin volver atrás.
+    var stEmp = useState(false); var empezado = stEmp[0], setEmpezado = stEmp[1];
+    var stAc = useState(0); var actual = stAc[0], setActual = stAc[1];
+    var stRe = useState(tp); var restante = stRe[0], setRestante = stRe[1];
+    var stNC = useState({}); var noCont = stNC[0], setNoCont = stNC[1];          // {i: true} preguntas no contestadas
+    var stGr = useState("listo"); var estGrab = stGr[0], setEstGrab = stGr[1];
+    var stCo = useState(false); var cortando = stCo[0], setCortando = stCo[1];   // se terminó el tiempo mientras grababa
+    var contestaCon = function (r, i) { var v = r[i]; return tipo === "multiple" ? v !== undefined : tipo === "desarrollo" ? !!String(v || "").trim() : !!v; };
+    var contesta = function (i) { return contestaCon(resp, i); };
     var faltan = preguntas.filter(function (p, i) { return !contesta(i); }).length;
-    var setR = function (i, v) { var n = Object.assign({}, resp); if (v === null) delete n[i]; else n[i] = v; setResp(n); };
+    var setR = function (i, v) { setResp(function (r0) { var n = Object.assign({}, r0); if (v === null) delete n[i]; else n[i] = v; return n; }); };
     var cerrar = function () { if (!enviando) props.onCerrar(); };
 
-    var enviar = function () {
+    var enviar = function (respFinal, ncFinal) {
+      var rr = respFinal || resp, nc = ncFinal || noCont;
       setErr("");
+      // Las no contestadas no se mandan a corregir: cuentan 0.
+      var idxs = preguntas.map(function (p, i) { return i; }).filter(function (i) { return contestaCon(rr, i); });
+      var sinResp = preguntas.length - idxs.length;
       var paso;
       if (tipo === "multiple") {
-        var m = V2.notaMultiple(preguntas, resp, cfg.tipos.multiple.regla);
+        var m = V2.notaMultiple(preguntas, rr, cfg.tipos.multiple.regla);
         paso = Promise.resolve({ nota: m.nota, correctas: m.correctas, total: m.total, regla: cfg.tipos.multiple.regla });
       } else {
-        setEnviando(tipo === "audio" ? "Subiendo y transcribiendo tus respuestas, y corrigiendo con IA…" : "Corrigiendo con IA…");
-        paso = corregirConIA(c, ex, resp, cfg).then(function (j) {
-          return { nota: j.nota, total: preguntas.length, comentarioGeneral: j.comentarioGeneral || "", modelo: j.modelo || "",
-            respuestas: preguntas.map(function (p, i) {
-              var q = j.preguntas[i] || {};
-              var o = { preg: p.preg, respuesta: tipo === "desarrollo" ? (resp[i] || "") : (q.transcripcion || ""), puntaje: q.puntaje || 0, comentario: q.comentario || "" };
-              if (q.audioUrl) o.audioUrl = q.audioUrl;
-              return o;
-            }) };
+        var corr;
+        if (!idxs.length) corr = Promise.resolve({ preguntas: [], comentarioGeneral: "No se contestó ninguna pregunta a tiempo.", modelo: "" });
+        else {
+          setEnviando(tipo === "audio" ? "Subiendo y transcribiendo tus respuestas, y corrigiendo con IA…" : "Corrigiendo con IA…");
+          var sub = Object.assign({}, ex, { preguntas: idxs.map(function (i) { return preguntas[i]; }) }), subR = {};
+          idxs.forEach(function (i, k) { subR[k] = rr[i]; });
+          corr = corregirConIA(c, sub, subR, cfg);
+        }
+        paso = corr.then(function (j) {
+          var suma = 0;
+          var respuestas = preguntas.map(function (p, i) {
+            var k = idxs.indexOf(i);
+            if (k < 0) return { preg: p.preg, respuesta: "", puntaje: 0, sinRespuesta: true, comentario: tp ? "No contestada: se terminó el tiempo para responder." : "No contestada." };
+            var q = j.preguntas[k] || {};
+            suma += +q.puntaje || 0;
+            var o = { preg: p.preg, respuesta: tipo === "desarrollo" ? (rr[i] || "") : (q.transcripcion || ""), puntaje: q.puntaje || 0, comentario: q.comentario || "" };
+            if (q.audioUrl) o.audioUrl = q.audioUrl;
+            return o;
+          });
+          // Con todas contestadas vale la nota del server; si faltó alguna, promedio sobre el total (las no contestadas = 0).
+          var nota = sinResp ? Math.round(suma / Math.max(1, preguntas.length) * 10) / 10 : j.nota;
+          return { nota: nota, total: preguntas.length, comentarioGeneral: j.comentarioGeneral || "", modelo: j.modelo || "", respuestas: respuestas };
         });
       }
       paso.then(function (r) {
         r.estado = r.nota >= notaMin ? "aprobado" : "reprobado";
+        r.noContestadas = sinResp;
+        if (tp) r.tiempoPregunta = tp;
         setEnviando("Guardando…");
         return props.onResultado(r).then(function () { setRes(r); setEnviando(""); });
       }).catch(function (e) {
@@ -240,6 +272,26 @@
         setErr((tipo === "multiple" ? "No se pudo guardar el examen: " : "No se pudo corregir el examen: ") + errorTexto(e) + " Tus respuestas siguen acá: podés volver a intentar.");
       });
     };
+
+    // Pasa a la siguiente pregunta (o entrega en la última). Lo que no se contestó queda como no contestada.
+    var pasar = function () {
+      var nc = noCont;
+      if (!contesta(actual)) { nc = Object.assign({}, noCont); nc[actual] = true; setNoCont(nc); }
+      setCortando(false);
+      if (actual < preguntas.length - 1) { setActual(actual + 1); setRestante(tp); }
+      else { setActual(preguntas.length); enviar(resp, nc); }
+    };
+    var tick = useRef(null);
+    tick.current = function () {
+      if (!tp || !empezado || res || enviando || actual >= preguntas.length || cortando) return;
+      if (restante > 1) { setRestante(restante - 1); return; }
+      setRestante(0);
+      if (tipo === "audio" && estGrab !== "listo") setCortando(true);   // corta la grabación y espera el archivo
+      else pasar();
+    };
+    useEffect(function () { if (!tp) return; var t = setInterval(function () { tick.current(); }, 1000); return function () { clearInterval(t); }; }, []);
+    // Cortada la grabación por tiempo: cuando el grabador queda libre, se pasa (con lo grabado, o sin respuesta si quedó vacía).
+    useEffect(function () { if (cortando && estGrab === "listo") { var t = setTimeout(function () { pasar(); }, 300); return function () { clearTimeout(t); }; } }, [cortando, estGrab, resp]);
 
     var titulo = c.nombre + " · " + ex.nombre;
     if (res) {
@@ -249,14 +301,14 @@
           <div style={{ fontSize: 40, fontWeight: 800, color: ok ? V2.C.green : V2.C.danger }}>{V2.textoNota(res.nota, cfg)}</div>
           <div style={{ marginTop: 4 }}>{nivel && <V2.Chip color={nivel.color}>{nivel.nombre}</V2.Chip>} {!(nivel && /aprobad/i.test(nivel.nombre)) && <V2.Chip color={ok ? V2.C.green : V2.C.danger}>{ok ? "Aprobado" : "No aprobado"}</V2.Chip>}</div>
           <div className="v2-sub" style={{ marginTop: 8 }}>
-            {tipo === "multiple" ? (res.correctas + " de " + res.total + " correctas · ") : "Corregido con IA · "}para aprobar: {V2.textoNota(notaMin, cfg)} · intento {props.intento} de {cfg.reintentos}
+            {tipo === "multiple" ? (res.correctas + " de " + res.total + " correctas · ") : "Corregido con IA · "}{res.noContestadas ? (res.noContestadas + " sin contestar · ") : ""}para aprobar: {V2.textoNota(notaMin, cfg)} · intento {props.intento} de {cfg.reintentos}
           </div>
           {res.comentarioGeneral && <div style={{ marginTop: 10, fontSize: 13.5 }}>{res.comentarioGeneral}</div>}
         </div>
         {tipo === "multiple" && cfg.mostrarRespuestas && preguntas.map(function (p, i) {
-          var bien = resp[i] === p.correcta;
+          var bien = resp[i] === p.correcta, sinR = resp[i] === undefined;
           return <div key={i} style={{ borderTop: "1px solid " + V2.C.border, padding: "8px 0", fontSize: 13 }}>
-            <b>{bien ? "✓" : "✗"} {p.preg}</b>
+            <b>{bien ? "✓" : "✗"} {p.preg}</b>{sinR && <span style={{ color: V2.C.danger }}> · no contestada{tp ? " (se terminó el tiempo)" : ""}</span>}
             {!bien && <div style={{ color: V2.C.green, marginTop: 2 }}>Correcta: {p.opciones[p.correcta]}</div>}
           </div>;
         })}
@@ -264,32 +316,84 @@
         <div style={{ textAlign: "right", marginTop: 12 }}><V2.Boton onClick={props.onCerrar}>Cerrar</V2.Boton></div>
       </V2.Modal>;
     }
+
+    var cajaPregunta = function (p, i) {
+      var bloqueada = !!enviando || (tp && (i !== actual || cortando));
+      return <div key={i} style={{ border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, marginBottom: 10, background: V2.C.white }}>
+        <div style={{ fontWeight: 700, marginBottom: 8 }}>{i + 1}. {p.preg}</div>
+        {tipo === "multiple" && (p.opciones || []).map(function (o, k) {
+          var sel = resp[i] === k;
+          return <label key={k} style={{ display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", borderRadius: 8, marginBottom: 5, cursor: "pointer", border: "1px solid " + (sel ? V2.C.green : V2.C.border), background: sel ? V2.C.green + "12" : V2.C.white }}>
+            <input type="radio" name={"preg-" + i} checked={sel} disabled={bloqueada} onChange={function () { setR(i, k); }} style={{ accentColor: V2.C.green }} />{o}
+          </label>;
+        })}
+        {tipo === "desarrollo" && <textarea aria-label={"Respuesta " + (i + 1)} value={resp[i] || ""} disabled={bloqueada} onChange={function (e) { setR(i, e.target.value); }} rows={4} placeholder="Escribí tu respuesta…"
+          style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit", fontSize: 14 })} />}
+        {tipo === "audio" && <Grabador maxSeg={maxGrab} valor={resp[i] || null} deshabilitado={bloqueada} cortar={tp ? cortando : false}
+          onEstado={tp ? setEstGrab : null} onChange={function (v) { setR(i, v); }} />}
+      </div>;
+    };
+    var encabezado = <div className="v2-sub" style={{ marginBottom: 12 }}>
+      {V2.nombreTipoExamen(tipo)} · intento {props.intento} de {cfg.reintentos} · {preguntas.length} pregunta{preguntas.length === 1 ? "" : "s"} · aprobás con {V2.textoNota(notaMin, cfg)}
+      {tp ? (" · " + V2.textoTiempo(tp) + " por pregunta") : ""}
+      {tipo === "desarrollo" && " · Respondé con tus palabras; lo corrige la IA."}
+      {tipo === "audio" && " · Grabá tu respuesta a cada pregunta como si hablaras con un cliente; se transcribe y lo corrige la IA."}
+    </div>;
+
+    // ── Examen con tiempo por pregunta ──
+    if (tp) {
+      if (!empezado) return <V2.Modal titulo={titulo} onCerrar={cerrar} ancho={620}>
+        {encabezado}
+        <div style={{ border: "1.5px solid " + V2.C.border, borderRadius: 12, padding: 16, background: V2.C.bg, fontSize: 14, lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>⏱ Examen con tiempo</div>
+          Tenés <b>{V2.textoTiempo(tp)}</b> para responder cada pregunta. Las preguntas aparecen de a una y no se puede volver atrás.
+          Si se termina el tiempo y no respondiste, <b>la pregunta queda como no contestada</b> (cuenta 0) y pasás a la siguiente.
+          {tipo === "audio" && " Si estás grabando cuando se termina el tiempo, se corta y se toma lo que grabaste."}
+        </div>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+          <V2.Boton tipo="secundario" onClick={cerrar}>Cancelar</V2.Boton>
+          <V2.Boton onClick={function () { setEmpezado(true); setActual(0); setRestante(tp); }}>Empezar</V2.Boton>
+        </div>
+      </V2.Modal>;
+      var enCurso = actual < preguntas.length, ultima = actual === preguntas.length - 1;
+      var pct = Math.max(0, Math.min(100, restante / tp * 100)), apurado = restante <= Math.min(10, Math.ceil(tp / 4));
+      return <V2.Modal titulo={titulo} onCerrar={cerrar} ancho={760}>
+        {encabezado}
+        {enCurso && <div style={{ marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 5 }}>
+            <b>Pregunta {actual + 1} de {preguntas.length}</b>
+            <span role="timer" aria-live="off" style={{ marginLeft: "auto", fontWeight: 800, fontSize: 18, fontVariantNumeric: "tabular-nums", color: apurado ? V2.C.danger : V2.C.text }}>⏱ {mmss(restante)}</span>
+          </div>
+          <div style={{ height: 6, borderRadius: 3, background: V2.C.border, overflow: "hidden" }}>
+            <div style={{ width: pct + "%", height: "100%", background: apurado ? V2.C.danger : V2.C.green, transition: "width 1s linear" }} />
+          </div>
+          {Object.keys(noCont).length > 0 && <div style={{ fontSize: 12.5, color: V2.C.danger, marginTop: 6 }}>No contestada{Object.keys(noCont).length === 1 ? "" : "s"}: pregunta{Object.keys(noCont).length === 1 ? "" : "s"} {Object.keys(noCont).map(function (k) { return +k + 1; }).join(", ")}.</div>}
+        </div>}
+        {enCurso && cajaPregunta(preguntas[actual], actual)}
+        {cortando && <div className="v2-sub">Se terminó el tiempo: guardando lo que grabaste…</div>}
+        {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
+          {enviando && <span style={{ fontSize: 13, color: V2.C.muted, marginRight: "auto" }}>⏳ {enviando}</span>}
+          {!enCurso && !enviando && err && <V2.Boton onClick={function () { enviar(); }}>Volver a intentar</V2.Boton>}
+          {enCurso && <>
+            <V2.Boton tipo="secundario" disabled={!!enviando} onClick={cerrar}>Cancelar</V2.Boton>
+            <V2.Boton disabled={!!enviando || cortando || (tipo === "audio" && estGrab !== "listo")} onClick={pasar}>
+              {!contesta(actual) ? (ultima ? "Entregar sin responder esta" : "Pasar sin responder") : (ultima ? "Entregar examen" : "Siguiente →")}
+            </V2.Boton>
+          </>}
+        </div>
+      </V2.Modal>;
+    }
+
     return <V2.Modal titulo={titulo} onCerrar={cerrar} ancho={760}>
-      <div className="v2-sub" style={{ marginBottom: 12 }}>
-        {V2.nombreTipoExamen(tipo)} · intento {props.intento} de {cfg.reintentos} · {preguntas.length} pregunta{preguntas.length === 1 ? "" : "s"} · aprobás con {V2.textoNota(notaMin, cfg)}
-        {tipo === "desarrollo" && " · Respondé con tus palabras; lo corrige la IA."}
-        {tipo === "audio" && " · Grabá tu respuesta a cada pregunta como si hablaras con un cliente; se transcribe y lo corrige la IA."}
-      </div>
-      {preguntas.map(function (p, i) {
-        return <div key={i} style={{ border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, marginBottom: 10, background: V2.C.white }}>
-          <div style={{ fontWeight: 700, marginBottom: 8 }}>{i + 1}. {p.preg}</div>
-          {tipo === "multiple" && (p.opciones || []).map(function (o, k) {
-            var sel = resp[i] === k;
-            return <label key={k} style={{ display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", borderRadius: 8, marginBottom: 5, cursor: "pointer", border: "1px solid " + (sel ? V2.C.green : V2.C.border), background: sel ? V2.C.green + "12" : V2.C.white }}>
-              <input type="radio" name={"preg-" + i} checked={sel} onChange={function () { setR(i, k); }} style={{ accentColor: V2.C.green }} />{o}
-            </label>;
-          })}
-          {tipo === "desarrollo" && <textarea aria-label={"Respuesta " + (i + 1)} value={resp[i] || ""} disabled={!!enviando} onChange={function (e) { setR(i, e.target.value); }} rows={4} placeholder="Escribí tu respuesta…"
-            style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit", fontSize: 14 })} />}
-          {tipo === "audio" && <Grabador maxSeg={cfg.tipos.audio.maxSegundos} valor={resp[i] || null} deshabilitado={!!enviando} onChange={function (v) { setR(i, v); }} />}
-        </div>;
-      })}
+      {encabezado}
+      {preguntas.map(cajaPregunta)}
       {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         {enviando && <span style={{ fontSize: 13, color: V2.C.muted, marginRight: "auto" }}>⏳ {enviando}</span>}
         {!enviando && faltan > 0 && <span className="v2-sub" style={{ display: "inline" }}>Te falta{faltan === 1 ? "" : "n"} responder {faltan}.</span>}
         <V2.Boton tipo="secundario" disabled={!!enviando} onClick={cerrar}>Cancelar</V2.Boton>
-        <V2.Boton disabled={faltan > 0 || !!enviando} onClick={enviar}>{enviando ? "Un momento…" : "Entregar examen"}</V2.Boton>
+        <V2.Boton disabled={faltan > 0 || !!enviando} onClick={function () { enviar(); }}>{enviando ? "Un momento…" : "Entregar examen"}</V2.Boton>
       </div>
     </V2.Modal>;
   }
@@ -303,7 +407,7 @@
           <b style={{ flex: 1 }}>{i + 1}. {r.preg}</b>
           <b style={{ color: (r.puntaje || 0) >= 6 ? V2.C.green : V2.C.danger, whiteSpace: "nowrap" }}>{String(Math.round((r.puntaje || 0) * 10) / 10).replace(".", ",")}/10</b>
         </div>
-        <div style={{ marginTop: 4, color: V2.C.muted }}>{props.tipo === "audio" ? (sup ? "Lo que dijo (transcripción): " : "Lo que dijiste (transcripción): ") : (sup ? "Respuesta del gestor: " : "Tu respuesta: ")}<span style={{ color: V2.C.text }}>{r.respuesta || "—"}</span></div>
+        <div style={{ marginTop: 4, color: V2.C.muted }}>{props.tipo === "audio" ? (sup ? "Lo que dijo (transcripción): " : "Lo que dijiste (transcripción): ") : (sup ? "Respuesta del gestor: " : "Tu respuesta: ")}{r.sinRespuesta ? <span style={{ color: V2.C.danger, fontWeight: 600 }}>No contestada</span> : <span style={{ color: V2.C.text }}>{r.respuesta || "—"}</span>}</div>
         {r.audioUrl && <div style={{ marginTop: 4 }}><audio controls preload="none" src={r.audioUrl} style={{ width: "100%", height: 34 }} /></div>}
         {r.comentario && <div style={{ marginTop: 4 }}>💬 {sup ? <span style={{ color: V2.C.muted }}>Corrección de la IA: </span> : null}{r.comentario}</div>}
       </div>;
@@ -325,6 +429,8 @@
     var u = V2.usuario, cfg = V2.configExamen, niv = V2.nivelNotaExamen(r.nota, cfg);
     var it = { uid: u.uid, cursoId: curso.id, cursoNombre: curso.nombre, examenId: ex.id, examenNombre: ex.nombre, gestorNombre: u.nombre || u.user || "", legajo: u.legajo || "",
       fecha: V2.hoy(), fechaHora: ahoraISO(), tipo: ex.tipo, nota: r.nota, nivel: niv ? niv.nombre : "", total: r.total, estado: r.estado, intento: e.intentos };
+    if (r.noContestadas) it.noContestadas = r.noContestadas;
+    if (r.tiempoPregunta) it.tiempoPregunta = r.tiempoPregunta;
     if (ex.tipo === "multiple") { it.correctas = r.correctas; it.regla = r.regla; }
     else { it.respuestas = r.respuestas; it.comentarioGeneral = r.comentarioGeneral; it.corregidoPor = "ia"; it.modelo = r.modelo; }
     return datos.guardarProgreso(p).then(function () { return datos.registrarIntento(it); }).then(function () {
@@ -400,7 +506,7 @@
           {exs.map(function (ex, i) {
             var ee = estadoExamen(cur, ex, i, prog, cfg);
             return <div key={ex.id} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "9px 10px", borderRadius: 9, marginBottom: 6, background: V2.C.bg }}>
-              <span style={{ flex: 1, minWidth: 200 }}><b>{ex.nombre}</b> · {V2.nombreTipoExamen(ex.tipo)} · {ex.preguntas.length} pregunta(s)<br /><span className="v2-sub" style={{ display: "inline" }}>{ee.texto}</span></span>
+              <span style={{ flex: 1, minWidth: 200 }}><b>{ex.nombre}</b> · {V2.nombreTipoExamen(ex.tipo)} · {ex.preguntas.length} pregunta(s){+ex.tiempoPregunta ? (" · ⏱ " + V2.textoTiempo(ex.tiempoPregunta) + " por pregunta") : ""}<br /><span className="v2-sub" style={{ display: "inline" }}>{ee.texto}</span></span>
               {ee.rendible ? <V2.Boton chico onClick={function () { setRindiendo({ curso: cur, ex: ex, i: i, intento: ee.usados + 1 }); }}>Rendir</V2.Boton> : <ChipEstado estado={ee} />}
             </div>;
           })}
@@ -517,7 +623,7 @@
           return <div key={x.curso.id + "/" + x.ex.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", border: "1px solid " + V2.C.border, borderRadius: 10, marginBottom: 8, flexWrap: "wrap" }}>
             <span style={{ flex: 1, minWidth: 220 }}>
               <b>{x.curso.nombre}</b>{(V2.examenesDe(x.curso).length > 1 || x.ex.nombre !== "Examen") && <span> · {x.ex.nombre}</span>}
-              <span className="v2-sub" style={{ display: "block" }}>{V2.nombreTipoExamen(x.ex.tipo)} · {x.ex.preguntas.length} pregunta(s) · {ee.texto}</span>
+              <span className="v2-sub" style={{ display: "block" }}>{V2.nombreTipoExamen(x.ex.tipo)} · {x.ex.preguntas.length} pregunta(s){+x.ex.tiempoPregunta ? (" · ⏱ " + V2.textoTiempo(x.ex.tiempoPregunta) + " por pregunta") : ""} · {ee.texto}</span>
             </span>
             {ee.rendible ? <V2.Boton chico onClick={function () { setEligiendo(false); setRindiendo({ curso: x.curso, ex: x.ex, i: x.i, intento: ee.usados + 1 }); }}>Rendir</V2.Boton> : <ChipEstado estado={ee} />}
           </div>;

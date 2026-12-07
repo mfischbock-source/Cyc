@@ -213,6 +213,7 @@
       return t === "multiple" ? { preg: p.preg, opciones: p.opciones, correcta: p.correcta || 0 } : { preg: p.preg, esperada: p.esperada || "" };
     }) };
     if (t !== "multiple" && ex.promptExtra) out.promptExtra = ex.promptExtra;
+    out.tiempoPregunta = Math.max(0, Math.round(+ex.tiempoPregunta || 0));
     return out;
   }
   function EditorExamen(props) { // {examen, indice, cfg, onChange(ex), onQuitar}
@@ -263,6 +264,15 @@
         <div className="v2-sub" style={{ marginTop: 6 }}>
           {tipoEx === "multiple" ? ("Se corrige con la regla “" + (V2.REGLAS_MULTIPLE.filter(function (r) { return r.id === cfgEx.tipos.multiple.regla; })[0] || {}).nombre + "”") : "Lo corrige la IA con el prompt general"}
           {" "}de Configuración → Corrección y notas de examen.{tipoEx === "audio" ? (" Cada respuesta se graba hasta " + cfgEx.tipos.audio.maxSegundos + " segundos.") : ""}
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+          <label htmlFor={"tiempo-" + ex.id} style={{ fontSize: 12, fontWeight: 600, color: V2.C.muted }}>Tiempo para responder cada pregunta</label>
+          <select id={"tiempo-" + ex.id} value={+ex.tiempoPregunta || 0} onChange={function (e) { setEv({ tiempoPregunta: +e.target.value || 0 }); }} style={Object.assign({}, V2.estiloInput, { width: 140 })}>
+            {V2.TIEMPOS_PREGUNTA.concat(V2.TIEMPOS_PREGUNTA.indexOf(+ex.tiempoPregunta || 0) < 0 ? [+ex.tiempoPregunta] : []).map(function (s) { return <option key={s} value={s}>{V2.textoTiempo(s)}</option>; })}
+          </select>
+          <span className="v2-sub" style={{ display: "inline" }}>{+ex.tiempoPregunta
+            ? ("Las preguntas se muestran de a una, con cuenta regresiva. Si no contesta a tiempo, la pregunta queda como no contestada (cuenta 0) y pasa a la siguiente." + (tipoEx === "audio" ? " Si está grabando cuando se termina el tiempo, se corta y se toma lo grabado." : ""))
+            : "Sin límite: ve todas las preguntas juntas y entrega cuando termina."}</span>
         </div>
       </div>
       {ex.preguntas.map(function (p, i) {
@@ -761,7 +771,7 @@
               <div style={{ fontSize: 32, fontWeight: 800, color: ok ? V2.C.green : V2.C.danger }}>{V2.textoNota(it.nota, cfgSeg)}</div>
               <div style={{ marginTop: 4 }}>{niv && <V2.Chip color={niv.color}>{niv.nombre}</V2.Chip>} {!(niv && /aprobad/i.test(niv.nombre)) && <V2.Chip color={ok ? V2.C.green : V2.C.danger}>{ok ? "Aprobado" : "No aprobado"}</V2.Chip>}</div>
               <div className="v2-sub" style={{ marginTop: 6 }}>{fh.fecha}{fh.hora !== "—" ? (" " + fh.hora) : ""} · {V2.nombreTipoExamen(it.tipo || "multiple")} · intento #{it.intento}{it.legajo ? (" · legajo " + it.legajo) : ""}
-                {(it.tipo || "multiple") === "multiple" && it.total ? (" · " + (it.correctas || 0) + " de " + it.total + " correctas") : ""}{it.corregidoPor === "ia" ? " · corregido con IA" : ""}</div>
+                {(it.tipo || "multiple") === "multiple" && it.total ? (" · " + (it.correctas || 0) + " de " + it.total + " correctas") : ""}{it.noContestadas ? (" · " + it.noContestadas + " sin contestar" + (it.tiempoPregunta ? " (tiempo: " + V2.textoTiempo(it.tiempoPregunta) + " por pregunta)" : "")) : ""}{it.corregidoPor === "ia" ? " · corregido con IA" : ""}</div>
               {it.comentarioGeneral && <div style={{ marginTop: 8, fontSize: 13.5 }}>{it.comentarioGeneral}</div>}
             </div>
             {it.respuestas && it.respuestas.length && V2.DetalleRespuestasExamen

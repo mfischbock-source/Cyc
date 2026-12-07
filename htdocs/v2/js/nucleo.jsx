@@ -516,6 +516,13 @@ V2.examenesDe = function (c) {
     return Object.assign({}, e, { id: e.id || ("ex" + (i + 1)), nombre: e.nombre || (arr.length > 1 ? ("Examen " + (i + 1)) : "Examen"), tipo: V2.tipoExamen(e), preguntas: e.preguntas || [] });
   });
 };
+// Tiempo para responder cada pregunta (examen.tiempoPregunta, en segundos; 0 = sin límite).
+V2.TIEMPOS_PREGUNTA = [0, 15, 30, 45, 60, 90, 120, 180, 300];
+V2.textoTiempo = function (seg) {
+  seg = Math.round(+seg || 0); if (!seg) return "Sin límite";
+  var m = Math.floor(seg / 60), s = seg % 60;
+  return m ? (m + " min" + (s ? " " + s + " s" : "")) : (s + " s");
+};
 V2.progresoExamen = function (pc, ex, i) {
   var m = (pc && pc.examenes) || {};
   return m[ex.id] || (i === 0 && pc && pc.examen && pc.examen.intentos ? pc.examen : null);

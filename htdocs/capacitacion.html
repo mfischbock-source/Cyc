@@ -200,7 +200,8 @@ function materialesDe(curso){ if(curso.materiales)return curso.materiales; retur
 // Tipos de examen (07/12/2026, se arman en la v2): "multiple" (o sin tipo) se rinde acá; "desarrollo" y
 // "audio" los corrige la IA y todavía no se pueden rendir → se muestran "se habilita pronto" y NO traban el curso.
 const tipoExamen=ev=>(ev&&(ev.tipo==="desarrollo"||ev.tipo==="audio"))?ev.tipo:"multiple";
-const examenRendible=ev=>!!ev&&tipoExamen(ev)==="multiple";
+// Un examen con tiempo por pregunta (tiempoPregunta, 08/12/2026) se rinde solo en la v2, que tiene la cuenta regresiva.
+const examenRendible=ev=>!!ev&&tipoExamen(ev)==="multiple"&&!(+ev.tiempoPregunta>0);
 // Varios exámenes por material (08/12/2026, se arman en la v2): curso.examenes = [{id, nombre, tipo, …}];
 // `evaluacion` es una copia del primero. Acá solo se rinde el primero si es multiple choice; el resto
 // (y los a desarrollar / con audio) se rinden en la app nueva /v2/ con el mismo usuario.
