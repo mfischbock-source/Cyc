@@ -116,7 +116,7 @@
     var pm = pc.materiales || {};
     var vistos = mats.filter(function (m) { return pm[m.id] && pm[m.id].visto; }).length;
     var total = mats.length;
-    var examOk = !curso.evaluacion || !!(pc.examen && pc.examen.aprobado);
+    var examOk = !curso.evaluacion || V2.tipoExamen(curso.evaluacion) !== "multiple" || !!(pc.examen && pc.examen.aprobado); // desarrollo/audio: todavía no se rinden, no traban
     var sospechoso = mats.some(function (m) { var x = pm[m.id]; return x && x.visto && (x.segundos || 0) < 15; });
     var pct = total ? Math.round(vistos / total * 100) : (examOk ? 100 : 0);
     var segundos = mats.reduce(function (a, m) { return a + ((pm[m.id] && pm[m.id].segundos) || 0); }, 0);
@@ -249,7 +249,29 @@
       var t = arr[j]; arr[j] = arr[k]; arr[k] = t; set({ materiales: arr });
     };
 
-    var preguntaVacia = function () { return { preg: "", opciones: ["", "", "", ""], correcta: 0 }; };
+    var cfgEx = V2.useConfigExamen();
+    var tipoEx = V2.tipoExamen(c.evaluacion);
+    var esc100 = cfgEx.escala === "100";
+    var preguntaVacia = function (t) { return (t || tipoEx) === "multiple" ? { preg: "", opciones: ["", "", "", ""], correcta: 0 } : { preg: "", esperada: "" }; };
+    // Cambiar el tipo conserva el texto de cada pregunta (y lo que ya tenga de opciones / respuesta esperada).
+    var cambiarTipoEx = function (t) {
+      setEv({ tipo: t, preguntas: c.evaluacion.preguntas.map(function (p) {
+        var n = Object.assign({}, p);
+        if (t === "multiple" && !(n.opciones && n.opciones.length)) { n.opciones = ["", "", "", ""]; n.correcta = 0; }
+        if (t !== "multiple" && typeof n.esperada !== "string") n.esperada = "";
+        return n;
+      }) });
+    };
+    // Lo que se guarda de cada pregunta según el tipo (no arrastra campos del otro tipo).
+    var limpiarEval = function (ev) {
+      if (!ev) return ev;
+      var t = V2.tipoExamen(ev);
+      var out = Object.assign({}, ev, { tipo: t, preguntas: ev.preguntas.map(function (p) {
+        return t === "multiple" ? { preg: p.preg, opciones: p.opciones, correcta: p.correcta || 0 } : { preg: p.preg, esperada: p.esperada || "" };
+      }) });
+      if (t === "multiple") delete out.promptExtra;
+      return out;
+    };
     var setEv = function (patch) { set({ evaluacion: Object.assign({}, c.evaluacion, patch) }); };
     var setPreg = function (i, patch) { setEv({ preguntas: c.evaluacion.preguntas.map(function (p, k) { return k === i ? Object.assign({}, p, patch) : p; }) }); };
 
@@ -260,12 +282,15 @@
       if (c.evaluacion) {
         for (var i = 0; i < c.evaluacion.preguntas.length; i++) {
           var p = c.evaluacion.preguntas[i];
-          if (!p.preg.trim() || p.opciones.some(function (o) { return !String(o).trim(); })) { setErr("Completá todas las preguntas y opciones del examen (o quitá el examen)."); return; }
+          if (!p.preg.trim()) { setErr("La pregunta " + (i + 1) + " del examen está vacía (completala o quitala)."); return; }
+          if (tipoEx === "multiple" && (p.opciones || []).some(function (o) { return !String(o).trim(); })) { setErr("Completá todas las opciones de la pregunta " + (i + 1) + " (o quitá las que sobran)."); return; }
+          if (tipoEx !== "multiple" && !String(p.esperada || "").trim()) { setErr("Pregunta " + (i + 1) + ": escribí la respuesta esperada, la IA la necesita para corregir."); return; }
         }
       }
       setGuardando(true); setErr("");
       var unica = carterasDeCliente(props.catalogo, c.cliente);
-      datos.guardar(conAudiencia(c.categoria === "cartera" && !c.carteraNombre && unica.length === 1 ? Object.assign({}, c, { carteraNombre: unica[0] }) : c))
+      var aGuardar = Object.assign({}, c, { evaluacion: limpiarEval(c.evaluacion) });
+      datos.guardar(conAudiencia(aGuardar.categoria === "cartera" && !aGuardar.carteraNombre && unica.length === 1 ? Object.assign({}, aGuardar, { carteraNombre: unica[0] }) : aGuardar))
         .then(props.onGuardado).catch(function (e) { setErr("No se pudo guardar: " + errorTexto(e)); setGuardando(false); });
     };
 
@@ -291,7 +316,7 @@
             <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
             <V2.Campo etiqueta="Examen">
               <V2.Boton tipo="link" chico onClick={function () { if (examenRef.current) examenRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
-                {c.evaluacion ? ("Sí · " + (c.evaluacion.preguntas || []).length + " pregunta(s) · editar ↓") : "No tiene · agregar ↓"}</V2.Boton>
+                {c.evaluacion ? ("Sí · " + V2.nombreTipoExamen(tipoEx) + " · " + (c.evaluacion.preguntas || []).length + " pregunta(s) · editar ↓") : "No tiene · agregar ↓"}</V2.Boton>
             </V2.Campo>
             {c.id && !c.activo && <V2.Boton tipo="secundario" chico title="Este material está inactivo: los gestores no lo ven" onClick={function () { set({ activo: true }); }}>Inactivo · activar</V2.Boton>}
           </div>
@@ -336,12 +361,31 @@
       <div ref={examenRef}><V2.Tarjeta titulo="Examen">
         {!c.evaluacion && <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <span className="v2-sub" style={{ display: "inline" }}>Este material no tiene examen.</span>
-          <V2.Boton tipo="secundario" chico onClick={function () { set({ evaluacion: { notaMinima: 6, preguntas: [preguntaVacia()] } }); }}>+ Agregar examen</V2.Boton>
+          <V2.Boton tipo="secundario" chico onClick={function () { set({ evaluacion: { tipo: "multiple", notaMinima: cfgEx.notaMinima, preguntas: [preguntaVacia("multiple")] } }); }}>+ Agregar examen</V2.Boton>
         </div>}
         {c.evaluacion && <div>
-          <div style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 10 }}>
-            <V2.Campo etiqueta="Nota mínima para aprobar (1-10)">
-              <input type="number" min="1" max="10" value={c.evaluacion.notaMinima} onChange={function (e) { setEv({ notaMinima: Math.max(1, Math.min(10, +e.target.value || 6)) }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: V2.C.muted, marginBottom: 6 }}>Tipo de examen</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {V2.TIPOS_EXAMEN.map(function (t) {
+                var sel = tipoEx === t.id;
+                return <button key={t.id} type="button" onClick={function () { if (!sel) cambiarTipoEx(t.id); }}
+                  style={{ flex: "1 1 200px", textAlign: "left", cursor: "pointer", padding: "9px 12px", borderRadius: 10, border: "1.5px solid " + (sel ? V2.C.green : V2.C.border), background: sel ? V2.C.green + "12" : V2.C.white, color: V2.C.text }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{sel ? "● " : "○ "}{t.nombre}</div>
+                  <div style={{ fontSize: 12, color: V2.C.muted, marginTop: 2 }}>{t.desc}</div>
+                </button>;
+              })}
+            </div>
+            <div className="v2-sub" style={{ marginTop: 6 }}>
+              {tipoEx === "multiple" ? ("Se corrige con la regla “" + (V2.REGLAS_MULTIPLE.filter(function (r) { return r.id === cfgEx.tipos.multiple.regla; })[0] || {}).nombre + "”") : "Lo corrige la IA con el prompt general"}
+              {" "}de Configuración → Corrección y notas de examen.{tipoEx === "audio" ? (" Cada respuesta se graba hasta " + cfgEx.tipos.audio.maxSegundos + " segundos.") : ""}
+              {tipoEx !== "multiple" && <span> Los gestores van a poder rendir este tipo cuando se instale la corrección con IA en el servidor.</span>}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 10, flexWrap: "wrap" }}>
+            <V2.Campo etiqueta={esc100 ? "Nota mínima para aprobar (10-100)" : "Nota mínima para aprobar (1-10)"}>
+              <input type="number" min={esc100 ? 10 : 1} max={esc100 ? 100 : 10} step={esc100 ? 5 : 0.5} value={esc100 ? Math.round(c.evaluacion.notaMinima * 10) : c.evaluacion.notaMinima}
+                onChange={function (e) { var v = +e.target.value || 0; if (esc100) v = v / 10; setEv({ notaMinima: Math.max(1, Math.min(10, v || cfgEx.notaMinima)) }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
             </V2.Campo>
             {!quitandoEx && <V2.Boton tipo="peligro" chico onClick={function () { setQuitandoEx(true); }}>Quitar examen</V2.Boton>}
             {quitandoEx && <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -356,7 +400,7 @@
                 <input value={p.preg} onChange={function (e) { setPreg(i, { preg: e.target.value }); }} placeholder={"Pregunta " + (i + 1)} style={Object.assign({}, V2.estiloInput, { flex: 1, fontSize: 14, fontWeight: 600 })} />
                 {c.evaluacion.preguntas.length > 1 && <V2.Boton tipo="peligro" chico onClick={function () { setEv({ preguntas: c.evaluacion.preguntas.filter(function (x, k) { return k !== i; }) }); }}>✕</V2.Boton>}
               </div>
-              {(p.opciones || []).map(function (o, k) {
+              {tipoEx === "multiple" && (p.opciones || []).map(function (o, k) {
                 return <label key={k} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 5 }}>
                   <input type="radio" name={"correcta-" + i} checked={p.correcta === k} onChange={function () { setPreg(i, { correcta: k }); }} style={{ accentColor: V2.C.green }} title="Respuesta correcta" />
                   <input value={o} onChange={function (e) { setPreg(i, { opciones: p.opciones.map(function (x, n) { return n === k ? e.target.value : x; }) }); }} placeholder={"Opción " + (k + 1)}
@@ -366,13 +410,25 @@
                     setPreg(i, { opciones: ops, correcta: p.correcta === k ? 0 : (p.correcta > k ? p.correcta - 1 : p.correcta) }); }}>✕</V2.Boton>}
                 </label>;
               })}
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              {tipoEx !== "multiple" && <V2.Campo etiqueta={tipoEx === "audio" ? "Qué tiene que decir en el audio (respuesta esperada o puntos a mencionar)" : "Respuesta esperada (o puntos que tiene que mencionar)"}>
+                <textarea value={p.esperada || ""} onChange={function (e) { setPreg(i, { esperada: e.target.value }); }} rows={3}
+                  placeholder={tipoEx === "audio" ? "Ej.: saluda, se presenta con nombre y empresa, confirma que habla con el titular antes de dar información de la deuda" : "Ej.: tiene que mencionar los 3 pasos: validar identidad, informar la deuda, ofrecer opciones de pago"}
+                  style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" })} />
+              </V2.Campo>}
+              {tipoEx === "multiple" && <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 {(p.opciones || []).length < 6 && <V2.Boton tipo="link" chico onClick={function () { setPreg(i, { opciones: (p.opciones || []).concat([""]) }); }}>+ Opción</V2.Boton>}
                 <span className="v2-sub" style={{ display: "inline" }}>El punto marcado es la respuesta correcta.</span>
-              </div>
+              </div>}
             </div>;
           })}
           <V2.Boton tipo="secundario" chico onClick={function () { setEv({ preguntas: c.evaluacion.preguntas.concat([preguntaVacia()]) }); }}>+ Pregunta</V2.Boton>
+          {tipoEx !== "multiple" && <div style={{ marginTop: 12 }}>
+            <V2.Campo etiqueta="Indicación extra para la IA en este examen (opcional, se suma al prompt general)">
+              <textarea value={c.evaluacion.promptExtra || ""} onChange={function (e) { setEv({ promptExtra: e.target.value }); }} rows={2}
+                placeholder="Ej.: en este examen sé más exigente con el uso del guion de Santander"
+                style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" })} />
+            </V2.Campo>
+          </div>}
         </div>}
       </V2.Tarjeta></div>
 
@@ -480,7 +536,7 @@
                       {categoriaMat(c) === "cartera" && (!clienteMat(c) || (!carteraMat(c) && carterasDeCliente(catalogo, clienteMat(c)).length > 1)) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>{!clienteMat(c) ? "Elegí el cliente" : "Elegí la cartera"} para que se guarde</span>}
                     </td>
                     <td data-label="Archivos" className="v2-num">{mats.length}</td>
-                    <td data-label="Examen">{c.evaluacion ? <V2.Chip color={V2.C.ok}>Sí · {(c.evaluacion.preguntas || []).length} pregunta{(c.evaluacion.preguntas || []).length === 1 ? "" : "s"}</V2.Chip> : <span className="v2-sub" style={{ display: "inline" }}>No</span>}</td>
+                    <td data-label="Examen">{c.evaluacion ? <V2.Chip color={V2.C.ok}>Sí · {V2.nombreTipoExamen(V2.tipoExamen(c.evaluacion))} · {(c.evaluacion.preguntas || []).length} pregunta{(c.evaluacion.preguntas || []).length === 1 ? "" : "s"}</V2.Chip> : <span className="v2-sub" style={{ display: "inline" }}>No</span>}</td>
                     <td style={{ textAlign: "right" }}>
                       {puedeEditar && <button type="button" className="v2k-basurero" title={"Borrar " + c.nombre} aria-label={"Borrar " + c.nombre}
                         onClick={function (e) { e.stopPropagation(); setBorrando(c.id); }} onKeyDown={function (e) { e.stopPropagation(); }}>
@@ -507,6 +563,7 @@
 
   // ═══════════════════════════ Pantalla Seguimiento ════════════════════════════════════
   function PantallaSeguimiento() {
+    var cfgSeg = V2.useConfigExamen();
     var stTab = useState("equipo"); var tab = stTab[0], setTab = stTab[1];
     var stD = useState(null); var d = stD[0], setD = stD[1];
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
@@ -535,8 +592,8 @@
         pct: totM ? Math.round(vistM / totM * 100) : (est.length && completos === est.length ? 100 : 0),
         seg: est.reduce(function (a, e) { return a + e.segundos; }, 0),
         sospechoso: est.some(function (e) { return e.sospechoso; }),
-        examTotal: mis.filter(function (c) { return c.evaluacion; }).length,
-        examOk: mis.filter(function (c, i) { return c.evaluacion && est[i].examOk; }).length,
+        examTotal: mis.filter(function (c) { return c.evaluacion && V2.tipoExamen(c.evaluacion) === "multiple"; }).length,
+        examOk: mis.filter(function (c, i) { return c.evaluacion && V2.tipoExamen(c.evaluacion) === "multiple" && est[i].examOk; }).length,
         estado: est.length && completos === est.length ? "completo" : "pendiente"
       };
     });
@@ -619,7 +676,7 @@
                       <span style={{ flex: "1 1 200px" }}>{audInfo(c.audiencia).icon} {c.nombre}</span>
                       <span className="v2-sub">{e.vistos}/{e.total} vistos</span>
                       <span style={{ width: 90 }}><Barra pct={e.pct} /></span>
-                      {c.evaluacion && <V2.Chip color={e.examOk ? V2.C.green : V2.C.muted}>{e.examen ? ("nota " + (e.examen.mejorNota || 0).toFixed(1)) : "sin rendir"}</V2.Chip>}
+                      {c.evaluacion && <V2.Chip color={e.examOk ? V2.C.green : V2.C.muted}>{e.examen ? ("nota " + V2.textoNota(e.examen.mejorNota || 0, cfgSeg)) : "sin rendir"}</V2.Chip>}
                       {e.completo && <V2.Chip color={V2.C.green}>✓ completo</V2.Chip>}
                     </div>;
                   })}

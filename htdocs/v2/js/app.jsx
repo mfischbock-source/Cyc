@@ -28,6 +28,7 @@ var TRAZOS = {
   parametros: <path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17" />,
   calificacion: <g><path d="M3 12V3h9l9 9-9 9z" /><circle cx="7.5" cy="7.5" r="1.5" /></g>,
   listado: <g><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2.5h6V4M9 10h6M9 14h6" /></g>,
+  examenes: <g><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h5M8 12h3M8 16h3" /><path d="M13.5 15l1.8 1.8L19 13" /></g>,
   usuarios: <g><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .7 3.5 2.6 3.5 5.5" /></g>
 };
 function Icono(props) { // {nombre, tam}
@@ -38,7 +39,7 @@ function Icono(props) { // {nombre, tam}
 }
 
 // Permiso que pide cada pantalla (V2.puede). Las que no figuran acá las ve cualquier rol con acceso.
-var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
+var PERMISO_PANTALLA = { buscar: "ver", "control-interno": "ver", "cap-cursos": "ver", "cap-seguimiento": "ver", parametros: "metodos", calificacion: "metodos", listado: "metodos", examenes: "metodos", metodos: "metodos", usuarios: "usuarios", ingresos: "ingresos" };
 function visiblePorRol(p) { return !PERMISO_PANTALLA[p.id] || V2.puede(PERMISO_PANTALLA[p.id]); }
 
 function itemsPorGrupo(grupo) {

@@ -197,12 +197,23 @@ async function subirArchivo(file,cartera){
 
 // ═══ CÁLCULO DE PROGRESO ══════════════════════════════════════════════════
 function materialesDe(curso){ if(curso.materiales)return curso.materiales; return (curso.modulos||[]).flatMap(m=>m.materiales||[]); }
+// Tipos de examen (07/12/2026, se arman en la v2): "multiple" (o sin tipo) se rinde acá; "desarrollo" y
+// "audio" los corrige la IA y todavía no se pueden rendir → se muestran "se habilita pronto" y NO traban el curso.
+const tipoExamen=ev=>(ev&&(ev.tipo==="desarrollo"||ev.tipo==="audio"))?ev.tipo:"multiple";
+const examenRendible=ev=>!!ev&&tipoExamen(ev)==="multiple";
+// Nota 0-10 según la regla de Configuración → Corrección y notas de examen (cap2_config/global.tipos.multiple.regla).
+function notaMultiple(preguntas,resp,regla){
+  const total=preguntas.length; let bien=0,mal=0,desc=0;
+  preguntas.forEach((p,i)=>{ const r=resp[i]; if(r===undefined||r===null) return; if(r===p.correcta) bien++; else { mal++; desc+=1/Math.max(1,(p.opciones||[]).length-1); } });
+  const frac=!total?0:regla==="todo"?(bien===total?1:0):regla==="descuenta"?Math.max(0,(bien-desc)/total):bien/total;
+  return {nota:Math.round(frac*100)/10,correctas:bien,total};
+}
 function progresoCurso(curso,prog){
   const mats=materialesDe(curso);
   const pc=(prog&&prog.cursos&&prog.cursos[curso.id])||{materiales:{},examen:{}};
   const vistos=mats.filter(m=>pc.materiales&&pc.materiales[m.id]&&pc.materiales[m.id].visto).length;
   const total=mats.length;
-  const examOk=!curso.evaluacion||(pc.examen&&pc.examen.aprobado);
+  const examOk=!examenRendible(curso.evaluacion)||(pc.examen&&pc.examen.aprobado);
   const sospechoso=mats.some(m=>{const x=pc.materiales&&pc.materiales[m.id]; return x&&x.visto&&(x.segundos||0)<15;});
   const pct=total?Math.round(vistos/total*100):(examOk?100:0);
   const completo=(total===0||vistos===total)&&examOk;
@@ -305,9 +316,8 @@ function Quiz({curso,intentoNro,onClose,onResultado,config}){
   const [resp,setResp]=useState({});
   const [enviado,setEnviado]=useState(null);
   const enviar=()=>{
-    let correctas=0;
-    preguntas.forEach((p,i)=>{ if(resp[i]===p.correcta) correctas++; });
-    const nota=preguntas.length?Math.round(correctas/preguntas.length*100)/10:0; // 0-10
+    const regla=(config.tipos&&config.tipos.multiple&&config.tipos.multiple.regla)||"proporcional";
+    const {nota,correctas}=notaMultiple(preguntas,resp,regla); // 0-10
     const estado=nota>=notaMin?"aprobado":"reprobado";
     setEnviado({correctas,total:preguntas.length,nota,estado});
     onResultado({correctas,total:preguntas.length,nota,estado,intento:intentoNro});
@@ -425,7 +435,15 @@ function MiCapacitacion({user}){
         </div>;
       })}
 
-      {c.evaluacion&&<div style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+      {c.evaluacion&&!examenRendible(c.evaluacion)&&<div style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+        <div style={{fontSize:26}}>📝</div>
+        <div style={{flex:1,minWidth:180}}>
+          <div style={{fontWeight:800,fontSize:15}}>Examen del curso</div>
+          <div style={{fontSize:12.5,color:C.muted}}>{tipoExamen(c.evaluacion)==="audio"?"Preguntas con respuesta en audio":"Preguntas a desarrollar"} · se habilita pronto. Mientras tanto no hace falta rendirlo para completar el curso.</div>
+        </div>
+        <Badge color={C.muted}>Próximamente</Badge>
+      </div>}
+      {examenRendible(c.evaluacion)&&<div style={{marginTop:8,padding:"16px 18px",background:C.bg,border:`1px solid ${C.border}`,borderRadius:13,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
         <div style={{fontSize:26}}>📝</div>
         <div style={{flex:1,minWidth:180}}>
           <div style={{fontWeight:800,fontSize:15}}>Examen del curso</div>
@@ -601,7 +619,7 @@ function CursoEditor({curso,onCancel,onSaved}){
     if(!c.nombre.trim()){ setErr("Poné un nombre al curso."); return; }
     if(c.audiencia==="cartera"&&!c.cartera){ setErr("Elegí la cartera del curso."); return; }
     if(c.evaluacion){
-      for(const p of c.evaluacion.preguntas){ if(!p.preg.trim()||p.opciones.some(o=>!o.trim())){ setErr("Completá todas las preguntas y opciones del examen (o quitá el examen)."); return; } }
+      if(tipoExamen(c.evaluacion)==="multiple") for(const p of c.evaluacion.preguntas){ if(!p.preg.trim()||(p.opciones||[]).some(o=>!o.trim())){ setErr("Completá todas las preguntas y opciones del examen (o quitá el examen)."); return; } }
     }
     setGuardando(true); setErr("");
     try{ await store.guardarCurso({...c,cartera:c.audiencia==="cartera"?c.cartera:null}); onSaved(); }
@@ -681,7 +699,8 @@ function CursoEditor({curso,onCancel,onSaved}){
             <Input value={p.preg} onChange={e=>setPreg(pi,{preg:e.target.value})} placeholder={"Pregunta "+(pi+1)} style={{flex:1}}/>
             {c.evaluacion.preguntas.length>1&&<Btn sm kind="danger" onClick={()=>delPreg(pi)}>✕</Btn>}
           </div>
-          {p.opciones.map((o,oi)=><div key={oi} style={{display:"flex",gap:8,alignItems:"center",marginBottom:5}}>
+          {tipoExamen(c.evaluacion)!=="multiple"&&<div style={{fontSize:12,color:C.muted}}>Respuesta esperada: {p.esperada||"—"} (este tipo de examen se edita en la app nueva: Capacitación → Material)</div>}
+          {tipoExamen(c.evaluacion)==="multiple"&&(p.opciones||[]).map((o,oi)=><div key={oi} style={{display:"flex",gap:8,alignItems:"center",marginBottom:5}}>
             <input type="radio" name={"correcta-"+pi} checked={p.correcta===oi} onChange={()=>setPreg(pi,{correcta:oi})} title="Marcar como correcta"/>
             <Input value={o} onChange={e=>setPreg(pi,{opciones:p.opciones.map((x,k)=>k===oi?e.target.value:x)})} placeholder={"Opción "+(oi+1)} style={{flex:1,padding:"6px 10px",border:`1px solid ${p.correcta===oi?C.green:C.border}`}}/>
           </div>)}
@@ -728,7 +747,7 @@ function Seguimiento(){
     const seg=est.reduce((a,e)=>a+e.segundos,0);
     const sospechoso=est.some(e=>e.sospechoso);
     const examOk=est.filter(e=>e.examOk).length;
-    return {u,uid,total,completos,pct,seg,sospechoso,examTotal:misCursos.filter(c=>c.evaluacion).length,examOk,estado:total&&completos===total?"completo":"pendiente"};
+    return {u,uid,total,completos,pct,seg,sospechoso,examTotal:misCursos.filter(c=>examenRendible(c.evaluacion)).length,examOk,estado:total&&completos===total?"completo":"pendiente"};
   });
   const filasF=filas.filter(f=>{
     if(q&&!norm((f.u.name||f.u.user)+" "+(f.u.legajo||"")).includes(norm(q))) return false;

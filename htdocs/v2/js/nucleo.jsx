@@ -398,3 +398,104 @@ ErrorBoundaryV2.prototype.render = function () {
   return this.props.children || null;
 };
 V2.ErrorBoundary = ErrorBoundaryV2;
+
+// ── Exámenes: tipos, corrección y notas (07/12/2026) ─────────────────────────────────────
+// Cada material puede tener un examen de uno de 3 tipos (evaluacion.tipo):
+//   "multiple"   multiple choice (preguntas {preg, opciones, correcta}) → se corrige por regla.
+//   "desarrollo" preguntas a desarrollar ({preg, esperada}) → corrige la IA con un prompt.
+//   "audio"      preguntas con respuesta en audio ({preg, esperada}) → se transcribe y corrige la IA.
+// Docs viejos sin tipo = multiple choice. La configuración (Configuración → Corrección y notas de
+// examen) vive en cap2_config/global, el MISMO doc que ya leía la app anterior (notaMinima,
+// reintentos, mostrarRespuestas siguen iguales) + escala, niveles y tipos.
+// La nota se guarda SIEMPRE de 0 a 10 (como siempre); la escala solo cambia cómo se muestra.
+// Los niveles de nota van en % (0-100) de la nota máxima.
+V2.TIPOS_EXAMEN = [
+  { id: "multiple", nombre: "Multiple choice", desc: "Opciones con una respuesta correcta. Se corrige solo, por regla." },
+  { id: "desarrollo", nombre: "Preguntas a desarrollar", desc: "El gestor escribe la respuesta. La corrige la IA." },
+  { id: "audio", nombre: "Preguntas con respuesta en audio", desc: "El gestor graba la respuesta. Se transcribe y la corrige la IA." }
+];
+V2.tipoExamen = function (ev) { var t = ev && ev.tipo; return (t === "desarrollo" || t === "audio") ? t : "multiple"; };
+V2.nombreTipoExamen = function (t) { var x = V2.TIPOS_EXAMEN.filter(function (k) { return k.id === t; })[0]; return x ? x.nombre : "Multiple choice"; };
+V2.REGLAS_MULTIPLE = [
+  { id: "proporcional", nombre: "Proporcional", desc: "Cada respuesta correcta suma lo mismo: nota = correctas ÷ total." },
+  { id: "descuenta", nombre: "Las incorrectas restan", desc: "Corrige el azar: cada respuesta mal descuenta 1 ÷ (opciones − 1) de pregunta. Las sin responder no restan. Nunca baja de 0." },
+  { id: "todo", nombre: "Todo o nada", desc: "Nota máxima si están todas bien; si hay alguna mal, 0." }
+];
+V2.PROMPT_EXAMEN_DEFECTO = {
+  desarrollo: "Sos el corrector de los exámenes de capacitación de los gestores de cobranzas de DASA.\n" +
+    "Por cada pregunta vas a recibir: la pregunta, la respuesta esperada (o los puntos que tiene que mencionar) y lo que escribió el gestor.\n" +
+    "Poné un puntaje de 0 a 10 a cada respuesta según cuánto de lo esperado cubre, si lo que dice es correcto y si se entiende.\n" +
+    "Una respuesta con un error grave de procedimiento (por ejemplo, prometer algo que no corresponde o faltar el respeto al deudor) no puede pasar de 4.\n" +
+    "No descuentes por ortografía ni por la forma de escribir.\n" +
+    "Devolvé por cada pregunta el puntaje y un comentario breve y constructivo dirigido al gestor.",
+  audio: "Sos el corrector de los exámenes de capacitación de los gestores de cobranzas de DASA.\n" +
+    "El gestor respondió cada pregunta grabando un audio; vas a recibir la pregunta, la respuesta esperada y la transcripción automática de lo que dijo.\n" +
+    "Poné un puntaje de 0 a 10 a cada respuesta: 7 puntos por el contenido (cubre lo esperado y es correcto) y 3 por la forma (claridad, seguridad, tono amable y profesional, como en una llamada real).\n" +
+    "La transcripción automática puede tener errores de palabras: no los penalices.\n" +
+    "Devolvé por cada pregunta el puntaje y un comentario breve y constructivo dirigido al gestor."
+};
+V2.CONFIG_EXAMEN_DEFECTO = {
+  notaMinima: 6, reintentos: 3, mostrarRespuestas: true,
+  escala: "10",   // "10" = de 1 a 10 · "100" = de 0 a 100
+  niveles: [{ nombre: "Desaprobado", desde: 0, color: "rojo" }, { nombre: "Aprobado", desde: 60, color: "verde" }, { nombre: "Destacado", desde: 90, color: "azul" }],
+  tipos: {
+    multiple: { regla: "proporcional" },
+    desarrollo: { prompt: V2.PROMPT_EXAMEN_DEFECTO.desarrollo },
+    audio: { prompt: V2.PROMPT_EXAMEN_DEFECTO.audio, maxSegundos: 120 }
+  }
+};
+V2.normalizarConfigExamen = function (d) {
+  var D = V2.CONFIG_EXAMEN_DEFECTO; d = d || {};
+  var t = d.tipos || {};
+  var m = t.multiple || {}, de = t.desarrollo || {}, au = t.audio || {};
+  var regla = V2.REGLAS_MULTIPLE.some(function (r) { return r.id === m.regla; }) ? m.regla : "proporcional";
+  return {
+    notaMinima: d.notaMinima > 0 ? +d.notaMinima : D.notaMinima,
+    reintentos: d.reintentos > 0 ? +d.reintentos : D.reintentos,
+    mostrarRespuestas: d.mostrarRespuestas !== false,
+    escala: d.escala === "100" ? "100" : "10",
+    niveles: (d.niveles && d.niveles.length) ? V2.ordenarNiveles(d.niveles) : D.niveles,
+    tipos: {
+      multiple: { regla: regla },
+      desarrollo: { prompt: de.prompt || D.tipos.desarrollo.prompt },
+      audio: { prompt: au.prompt || D.tipos.audio.prompt, maxSegundos: au.maxSegundos > 0 ? +au.maxSegundos : D.tipos.audio.maxSegundos }
+    },
+    actualizadoPor: d.actualizadoPor || "", actualizadoEn: d.actualizadoEn || ""
+  };
+};
+V2.configExamen = V2.normalizarConfigExamen(null);
+V2._cfgExSubs = [];
+V2.useConfigExamen = function () {
+  var st = useState(V2.configExamen); var cfg = st[0], setCfg = st[1];
+  useEffect(function () {
+    V2._cfgExSubs.push(setCfg);
+    if (!V2._cfgExUnsub && V2.db) {
+      V2._cfgExUnsub = V2.db.collection("cap2_config").doc("global").onSnapshot(function (d) {
+        V2.configExamen = V2.normalizarConfigExamen(d && d.exists ? d.data() : null);
+        V2._cfgExSubs.forEach(function (f) { f(V2.configExamen); });
+      }, function () {});
+    }
+    return function () { V2._cfgExSubs = V2._cfgExSubs.filter(function (f) { return f !== setCfg; }); };
+  }, []);
+  return cfg;
+};
+// Nota (0-10) de un multiple choice según la regla. resp = {indicePregunta: indiceOpcion}.
+V2.notaMultiple = function (preguntas, resp, regla) {
+  var total = preguntas.length, bien = 0, mal = 0, descuento = 0;
+  preguntas.forEach(function (p, i) {
+    var r = resp[i];
+    if (r === undefined || r === null || r === "") return;
+    if (r === p.correcta) bien++;
+    else { mal++; descuento += 1 / Math.max(1, (p.opciones || []).length - 1); }
+  });
+  var frac = !total ? 0 : regla === "todo" ? (bien === total ? 1 : 0) : regla === "descuenta" ? Math.max(0, (bien - descuento) / total) : bien / total;
+  return { nota: Math.round(frac * 100) / 10, correctas: bien, incorrectas: mal, total: total };
+};
+// Nota (0-10) → texto según la escala: "7,5/10" o "75/100".
+V2.textoNota = function (nota, cfg) {
+  cfg = cfg || V2.configExamen;
+  var n = +nota || 0;
+  if (cfg.escala === "100") return Math.round(n * 10) + "/100";
+  return (Math.round(n * 10) / 10).toString().replace(".", ",") + "/10";
+};
+V2.nivelNotaExamen = function (nota, cfg) { cfg = cfg || V2.configExamen; return V2.calificar((+nota || 0) * 10, cfg.niveles); };
