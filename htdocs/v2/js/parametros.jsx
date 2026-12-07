@@ -48,6 +48,22 @@
   }
 
   // Estado inicial del editor. Docs viejos (solo prompt): el prompt pasa al contexto y la tabla arranca vacía.
+  // ── Borrador sin guardar (07/12/2026): lo que se va cargando en el editor queda en este navegador
+  // hasta que se guarda o se descarta, así no se pierde al ir a otra pantalla o recargar.
+  var LS_BORRADOR = "dasa_v2_borrador_parametro_";
+  function claveBorrador(p) { return LS_BORRADOR + (p ? p.id : "nuevo"); }
+  function leerBorrador(p) {
+    try {
+      var b = JSON.parse(localStorage.getItem(claveBorrador(p)) || "null");
+      // Si el parámetro se guardó después (desde otro lado), el borrador ya no corresponde.
+      if (!b || !b.datos || (b.base || "") !== ((p && p.actualizadoEn) || "")) return null;
+      return b;
+    } catch (e) { return null; }
+  }
+  function guardarBorrador(p, datos) { try { localStorage.setItem(claveBorrador(p), JSON.stringify({ base: (p && p.actualizadoEn) || "", en: new Date().toISOString(), datos: datos })); } catch (e) {} }
+  function borrarBorrador(p) { try { localStorage.removeItem(claveBorrador(p)); } catch (e) {} }
+  V2.hayBorradorParametro = function (p) { return !!leerBorrador(p); };
+
   function inicialDe(p) {
     if (!p) return { tipo: "cliente", cliente: "", nombre: "", predeterminado: true, temas: [], contexto: "" };
     var temas = p.temas ? copiaTemas(p.temas) : [];
@@ -58,7 +74,10 @@
   // ── Editor (crear o editar un parámetro) ───────────────────────────────────────────────
   function EditorParametro(props) { // {parametro|null, lista, clientes, metodos, onVolver}
     var p = props.parametro;
-    var ini = inicialDe(p);
+    var original = inicialDe(p);
+    var borradorIni = useState(function () { return leerBorrador(p); })[0];
+    var ini = borradorIni ? Object.assign({}, original, borradorIni.datos) : original;
+    var stRec = useState(!!borradorIni); var recuperado = stRec[0], setRecuperado = stRec[1];
     var stTipo = useState(ini.tipo); var tipo = stTipo[0], setTipo = stTipo[1];
     var stCli = useState(ini.cliente); var cliente = stCli[0], setCliente = stCli[1];
     var stNom = useState(ini.nombre); var nombre = stNom[0], setNombre = stNom[1];
@@ -67,6 +86,20 @@
     var stC = useState(ini.contexto); var contexto = stC[0], setContexto = stC[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var stM = useState(null); var msg = stM[0], setMsg = stM[1];
+
+    // Guarda el borrador en cada cambio (si difiere de lo guardado).
+    var actual = { tipo: tipo, cliente: cliente, nombre: nombre, predeterminado: predet, temas: temas, contexto: contexto };
+    var firmaActual = JSON.stringify(actual);
+    var firmaOriginal = JSON.stringify({ tipo: original.tipo, cliente: original.cliente, nombre: original.nombre, predeterminado: original.predeterminado, temas: original.temas.length ? original.temas : [temaVacio()], contexto: original.contexto });
+    var hayCambios = firmaActual !== firmaOriginal;
+    useEffect(function () {
+      if (hayCambios) guardarBorrador(p, actual); else borrarBorrador(p);
+    }, [firmaActual]);
+    var descartar = function () {
+      borrarBorrador(p); setRecuperado(false); setMsg(null);
+      setTipo(original.tipo); setCliente(original.cliente); setNombre(original.nombre); setPredet(original.predeterminado);
+      setTemas(original.temas.length ? original.temas : [temaVacio()]); setContexto(original.contexto);
+    };
 
     var validos = V2.temasValidos(temas);
     var pesoTotal = validos.reduce(function (a, t) { return a + (parseInt(t.peso, 10) > 0 ? parseInt(t.peso, 10) : 0); }, 0);
@@ -125,7 +158,7 @@
       // Un solo predeterminado por cliente: se desmarcan los demás.
       if (esPred) hermanos.filter(function (x) { return x.predeterminado; }).forEach(function (x) { batch.update(col.doc(x.id), { predeterminado: false }); });
       batch.commit()
-        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos)." }); })
+        .then(function () { borrarBorrador(p); setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó “" + nombreFinal + "” (" + validos.length + " atributos)." }); })
         .catch(function (e) { setGuardando(false); setMsg({ tipo: "error", texto: "No se pudo guardar: " + ((e && e.message) || e) }); });
     };
 
@@ -140,7 +173,12 @@
     };
 
     return <div>
-      <div style={{ marginBottom: 12 }}><V2.Boton tipo="link" onClick={function () { props.onVolver(null); }}>← Volver al listado</V2.Boton></div>
+      <div style={{ marginBottom: 12, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <V2.Boton tipo="link" onClick={function () { props.onVolver(hayCambios ? { tipo: "info", texto: "Los cambios de “" + (nombre.trim() || "el parámetro nuevo") + "” quedaron como borrador sin guardar: abrilo de nuevo para seguir." } : null); }}>← Volver al listado</V2.Boton>
+        {hayCambios && <span className="v2-sub">Cambios sin guardar · quedan como borrador en este navegador hasta que toques Guardar</span>}
+      </div>
+      {recuperado && <V2.Aviso tipo="info">Se recuperó lo que habías cargado sin guardar{borradorIni && borradorIni.en ? (" (" + V2.fmtFecha(borradorIni.en) + " " + String(borradorIni.en).slice(11, 16) + ")") : ""}. Tocá Guardar para que quede en la plataforma, o{" "}
+        <a style={{ cursor: "pointer" }} onClick={descartar}>descartá el borrador</a>.</V2.Aviso>}
       <V2.Tarjeta titulo={p ? ("Editar · " + V2.etiquetaParametro(p)) : "Nuevo parámetro de análisis"}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
           {opcionTipo("cliente", "Definido por cliente", "Se usa por defecto para las llamadas de ese cliente.")}
@@ -238,7 +276,9 @@
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
           <V2.Boton onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : (p ? "Guardar cambios" : "Crear parámetro")}</V2.Boton>
-          <V2.Boton tipo="secundario" onClick={function () { props.onVolver(null); }}>Cancelar</V2.Boton>
+          {hayCambios
+            ? <V2.Boton tipo="secundario" onClick={function () { borrarBorrador(p); props.onVolver(null); }} title="Descarta los cambios sin guardar y vuelve al listado">Descartar cambios</V2.Boton>
+            : <V2.Boton tipo="secundario" onClick={function () { props.onVolver(null); }}>Volver</V2.Boton>}
           {p && p.actualizadoEn && <span className="v2-sub" style={{ marginLeft: "auto" }}>Última modificación: {fmtFechaHora(p.actualizadoEn)} · {p.actualizadoPor || "—"}</span>}
         </div>
         {p && p.prompt && !p.temas && <div style={{ marginTop: 10 }}><V2.Aviso tipo="alerta">Este parámetro tenía solo un prompt de texto: quedó en el contexto. Cargá los atributos en la tabla para que la calificación use el % de cumplimiento.</V2.Aviso></div>}
@@ -313,6 +353,8 @@
         <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setMsg(null); setEditando({ parametro: null }); }}>+ Nuevo parámetro</V2.Boton></span>
       </div>
 
+      {V2.hayBorradorParametro(null) && <V2.Aviso tipo="info">Tenés un parámetro nuevo a medio cargar.{" "}
+        <a style={{ cursor: "pointer" }} onClick={function () { setMsg(null); setEditando({ parametro: null }); }}>Seguir cargándolo</a></V2.Aviso>}
       {sinParam.length > 0 && <V2.Aviso tipo="alerta">Clientes sin parámetro predeterminado: {sinParam.join(" · ")}. Sus llamadas se pueden analizar eligiendo un parámetro de DASA o de otro cliente.</V2.Aviso>}
 
       {!lista.length ? <div className="v2-tarjeta" style={{ textAlign: "center", padding: "36px 20px" }}>
@@ -331,7 +373,8 @@
                     onClick={function () { setMsg(null); setEditando({ parametro: p }); }}
                     onKeyDown={function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMsg(null); setEditando({ parametro: p }); } }}>
                     <td><div style={{ fontWeight: 700 }}>{p.nombre}</div>
-                      {p.tipo === "cliente" && p.predeterminado && <span className="v2-sub">Predeterminado para {p.cliente}</span>}</td>
+                      {p.tipo === "cliente" && p.predeterminado && <span className="v2-sub">Predeterminado para {p.cliente}</span>}
+                      {V2.hayBorradorParametro(p) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>✎ Tiene cambios sin guardar</span>}</td>
                     <td data-label="Definido por">{p.tipo === "dasa" ? <V2.Chip color={V2.C.info}>DASA</V2.Chip> : <V2.Chip>{p.cliente}</V2.Chip>}</td>
                     <td data-label="Atributos" className="v2-num">{nTemas ? nTemas : <span style={{ color: V2.C.warn }}>Solo texto</span>}</td>
                     <td data-label="Modificado">{fmtFechaHora(p.actualizadoEn)}<span className="v2-sub">{p.actualizadoPor || "—"}</span></td>
