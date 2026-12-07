@@ -270,7 +270,7 @@
 
     return <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-        <V2.Boton tipo="secundario" chico onClick={props.onCancelar}>← Material de capacitación</V2.Boton>
+        <V2.Boton tipo="secundario" chico onClick={props.onCancelar}>← Material</V2.Boton>
         <div style={{ fontWeight: 700, fontSize: 16 }}>{c.id ? "Editar material" : "Nuevo material"}</div>
       </div>
       {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
@@ -620,7 +620,7 @@
     </div>;
   }
 
-  V2.registrar({ id: "cap-cursos", titulo: "Material de capacitación", grupo: "Capacitación", icono: "📚", orden: 1, componente: PantallaCursos });
+  V2.registrar({ id: "cap-cursos", titulo: "Material", grupo: "Capacitación", icono: "📚", orden: 1, componente: PantallaCursos });
   V2.registrar({ id: "cap-seguimiento", titulo: "Seguimiento", grupo: "Capacitación", icono: "📊", orden: 2, componente: PantallaSeguimiento });
   V2._capacitacion = { estadoMaterial: estadoMaterial, progresoCurso: progresoCurso, cursoVisible: cursoVisible };   // para probar desde la consola
 })();

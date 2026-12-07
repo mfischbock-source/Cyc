@@ -174,7 +174,7 @@
       <div style={{ marginTop: 12 }}>
         <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Cliente y cartera</div>
         <SelectorClienteCartera cliente={f.cliente} cartera={f.cartera} catalogo={props.catalogo} onChange={set} />
-        <div className="v2-sub" style={{ marginTop: 4 }}>El material de capacitación de ese cliente y esa cartera le llega solo.</div>
+        <div className="v2-sub" style={{ marginTop: 4 }}>El material de ese cliente y esa cartera le llega solo.</div>
       </div>
       {err && <div style={{ marginTop: 10 }}><V2.Aviso tipo="error">{err}</V2.Aviso></div>}
       <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
