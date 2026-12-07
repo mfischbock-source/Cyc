@@ -16,6 +16,8 @@ var GRUPOS = ["Calidad de audios", "Capacitación", "Configuración"];
 // Íconos de línea de un solo color (toman el color del texto), en lugar de emojis de colores (03/12/2026).
 // Pantallas que se muestran con la etiqueta "en desarrollo" en el menú (04/12/2026). Se pueden abrir igual.
 var EN_DESARROLLO = { "control-interno": 1, "cap-cursos": 1, "cap-seguimiento": 1 };
+// Pantallas "en desarrollo" que todavía NO se pueden abrir (08/12/2026): se ven en el menú, atenuadas y sin acción.
+var BLOQUEADAS = { "control-interno": 1 };
 var ICONO_GRUPO = { "Calidad de audios": "audio", "Capacitación": "capacitacion", "Configuración": "config" };
 var TRAZOS = {
   audio: <g><path d="M3 15v-3a9 9 0 0 1 18 0v3" /><rect x="3" y="15" width="4" height="6" rx="1" /><rect x="17" y="15" width="4" height="6" rx="1" /></g>,
@@ -55,11 +57,12 @@ function todosLosItems() {
   return out;
 }
 function primerItemId() {
-  var t = todosLosItems();
+  var t = todosLosItems().filter(function (x) { return !BLOQUEADAS[x.id]; });
   return t.length ? t[0].id : "";
 }
 function idValido(id) {
   var t = todosLosItems();
+  if (BLOQUEADAS[id]) return false;
   for (var i = 0; i < t.length; i++) { if (t[i].id === id) return true; }
   return false;
 }
@@ -274,7 +277,7 @@ function Shell(props) {
   var stAbiertos = useState(function () { var o = {}; var t = todosLosItems(); var g = leerUltimaPantalla(); var it = t.filter(function (x) { return x.id === g; })[0] || t[0]; if (it) o[it.grupo] = true; return o; }), abiertos = stAbiertos[0], setAbiertos = stAbiertos[1];   // grupo → desplegado
   var alternarGrupo = function (g) { setAbiertos(function (p) { var n = Object.assign({}, p); n[g] = !p[g]; return n; }); };
 
-  var ir = function (id) { setActivo(id); guardarUltimaPantalla(id); setMenuAbierto(false); };
+  var ir = function (id) { if (BLOQUEADAS[id]) return; setActivo(id); guardarUltimaPantalla(id); setMenuAbierto(false); };
   V2._navegar = ir;   // V2.irA(id, datos) navega desde cualquier pantalla
   var cerrarSesion = function () { V2.auth.signOut(); };
 
@@ -301,6 +304,11 @@ function Shell(props) {
             <span aria-hidden="true" className="v2-nav-grupo-flecha">{abierto ? "▾" : "▸"}</span>
           </button>
           {abierto && items.map(function (it) {
+            if (BLOQUEADAS[it.id]) return <div key={it.id} className="v2-nav-item" aria-disabled="true" title="En desarrollo: todavía no se puede abrir" style={{ paddingLeft: 26, opacity: 0.55, cursor: "not-allowed" }}>
+              <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 8 }}><Icono nombre={it.id} />
+                <span>{it.titulo}<span style={{ display: "block", fontSize: 10, color: "#8fae89", fontWeight: 400, marginTop: 1 }}>en desarrollo</span></span>
+              </span>
+            </div>;
             var clase = "v2-nav-item" + (it.id === activo ? " v2-nav-item-activa" : "") + (it.esPlaceholder ? " v2-nav-item-prox" : "");
             return <button key={it.id} type="button" className={clase} style={{ paddingLeft: 26 }} onClick={function () { ir(it.id); }}>
               <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 8 }}><Icono nombre={it.id} />
