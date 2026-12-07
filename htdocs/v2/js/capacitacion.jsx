@@ -33,27 +33,36 @@
   }
   function textoCategoria(c) { return categoriaMat(c) === "cartera" ? ((clienteMat(c) || "Sin cliente") + (carteraMat(c) ? (" · " + carteraMat(c)) : "")) : "General"; }
 
-  // Categoría: General / Por cartera (+ cliente y cartera del catálogo de Neotel).
+  // Carteras de un cliente según el catálogo de Neotel.
+  function carterasDeCliente(catalogo, cli) {
+    var x = (catalogo || []).filter(function (c) { return c.cliente === cli; })[0];
+    return x ? (x.carteras || []).map(function (ct) { return ct.nombre; }) : [];
+  }
+  // Categoría (08/12/2026): un desplegable con "General" y los clientes; si se elige un cliente,
+  // otro con las carteras de ese cliente (se elige la primera sola). Ya no existen "Por cartera"
+  // ni "Todas las carteras".
   function SelectorCategoria(props) { // {material, catalogo, onChange(patch), compacto}
     var c = props.material, cat = categoriaMat(c), cli = clienteMat(c), car = carteraMat(c);
     var clientes = (props.catalogo || []).map(function (x) { return x.cliente; });
     if (cli && clientes.indexOf(cli) < 0) clientes.push(cli);
-    var cliCat = (props.catalogo || []).filter(function (x) { return x.cliente === cli; })[0];
-    var carteras = cliCat ? (cliCat.carteras || []).map(function (x) { return x.nombre; }) : [];
+    var carteras = carterasDeCliente(props.catalogo, cli);
     if (car && carteras.indexOf(car) < 0) carteras.push(car);
+    if (!car && carteras.length === 1) car = carteras[0];   // cliente con una sola cartera: va esa
     var est = Object.assign({}, V2.estiloInput, props.compacto ? { padding: "4px 6px", fontSize: 12.5 } : {});
     var parar = function (e) { e.stopPropagation(); };
     return <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} onClick={parar} onKeyDown={parar}>
-      <select aria-label="Categoría" value={cat} onChange={function (e) { props.onChange(e.target.value === "general" ? { categoria: "general", cliente: "", carteraNombre: "" } : { categoria: "cartera" }); }} style={est}>
+      <select aria-label="Categoría" value={cat === "cartera" ? cli : "general"} style={est}
+        onChange={function (e) {
+          var v = e.target.value;
+          if (v === "general") { props.onChange({ categoria: "general", cliente: "", carteraNombre: "" }); return; }
+          props.onChange({ categoria: "cartera", cliente: v, carteraNombre: carterasDeCliente(props.catalogo, v)[0] || "" });
+        }}>
         <option value="general">General</option>
-        <option value="cartera">Por cartera</option>
-      </select>
-      {cat === "cartera" && <select aria-label="Cliente" value={cli} onChange={function (e) { props.onChange({ categoria: "cartera", cliente: e.target.value, carteraNombre: "" }); }} style={est}>
-        <option value="">Elegí el cliente…</option>
+        {cat === "cartera" && !cli && <option value="">Elegí el cliente…</option>}
         {clientes.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
-      </select>}
-      {cat === "cartera" && cli && <select aria-label="Cartera" value={car} onChange={function (e) { props.onChange({ categoria: "cartera", cliente: cli, carteraNombre: e.target.value }); }} style={est}>
-        <option value="">Todas las carteras</option>
+      </select>
+      {cat === "cartera" && cli && carteras.length > 0 && <select aria-label="Cartera" value={car} onChange={function (e) { props.onChange({ categoria: "cartera", cliente: cli, carteraNombre: e.target.value }); }} style={est}>
+        {!car && <option value="">Elegí la cartera…</option>}
         {carteras.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
       </select>}
     </span>;
@@ -236,7 +245,8 @@
 
     var guardar = function () {
       if (!c.nombre.trim()) { setErr("Poné un nombre al material."); return; }
-      if (c.categoria === "cartera" && !c.cliente) { setErr("Elegí el cliente (categoría por cartera)."); return; }
+      if (c.categoria === "cartera" && !c.cliente) { setErr("Elegí el cliente en Categoría."); return; }
+      if (c.categoria === "cartera" && !c.carteraNombre && carterasDeCliente(props.catalogo, c.cliente).length > 1) { setErr("Elegí la cartera de " + c.cliente + "."); return; }
       if (c.evaluacion) {
         for (var i = 0; i < c.evaluacion.preguntas.length; i++) {
           var p = c.evaluacion.preguntas[i];
@@ -244,7 +254,8 @@
         }
       }
       setGuardando(true); setErr("");
-      datos.guardar(conAudiencia(c))
+      var unica = carterasDeCliente(props.catalogo, c.cliente);
+      datos.guardar(conAudiencia(c.categoria === "cartera" && !c.carteraNombre && unica.length === 1 ? Object.assign({}, c, { carteraNombre: unica[0] }) : c))
         .then(props.onGuardado).catch(function (e) { setErr("No se pudo guardar: " + errorTexto(e)); setGuardando(false); });
     };
 
@@ -300,16 +311,10 @@
         </div>
         {!c.materiales.length && <div className="v2-sub" style={{ textAlign: "center" }}>Todavía no hay material.</div>}
         {c.materiales.map(function (m, j) {
-          var ev = estadoMaterial(m);
           return <div key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "7px 9px", background: V2.C.bg, borderRadius: 8, marginBottom: 6 }}>
             <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
             <input value={m.titulo} onChange={function (e) { setMat(j, { titulo: e.target.value }); }} style={Object.assign({}, V2.estiloInput, { flex: "1 1 200px" })} />
             {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">abrir ↗</a>}
-            <span className="v2-sub" title="Cada cuántos días hay que revisar/actualizar este material (0 = no vence)">revisar cada</span>
-            <input type="number" min="0" value={m.revisarCadaDias || 0} onChange={function (e) { setMat(j, { revisarCadaDias: Math.max(0, +e.target.value || 0) }); }} style={Object.assign({}, V2.estiloInput, { width: 64 })} />
-            <span className="v2-sub">días</span>
-            <ChipVence estado={ev} />
-            {ev.estado !== "ok" && <V2.Boton tipo="link" chico title="Marcar como revisado hoy" onClick={function () { setMat(j, { actualizadoEn: V2.hoy() }); }}>marcar revisado</V2.Boton>}
             <V2.Boton tipo="link" chico title="Subir" onClick={function () { moverMat(j, -1); }}>↑</V2.Boton>
             <V2.Boton tipo="link" chico title="Bajar" onClick={function () { moverMat(j, 1); }}>↓</V2.Boton>
             <V2.Boton tipo="peligro" chico onClick={function () { delMat(j); }}>✕</V2.Boton>
@@ -381,7 +386,7 @@
     var cambiarEnGrilla = function (c, patch) {
       var nuevo = conAudiencia(Object.assign({}, c, patch));
       setCursos(function (prev) { return (prev || []).map(function (x) { return x.id === c.id ? nuevo : x; }); });
-      if (nuevo.categoria === "cartera" && !nuevo.cliente) return;   // se guarda cuando elija el cliente
+      if (nuevo.categoria === "cartera" && (!nuevo.cliente || (!nuevo.carteraNombre && carterasDeCliente(catalogo, nuevo.cliente).length > 1))) return;   // se guarda cuando elija cliente y cartera
       datos.guardar(nuevo).catch(function (e) { setErr("No se pudo guardar “" + c.nombre + "”: " + errorTexto(e)); cargar(); });
     };
 
@@ -398,10 +403,8 @@
       if (q && norm(c.nombre + " " + (c.descripcion || "")).indexOf(norm(q)) < 0) return false;
       if (fTipo !== "todos" && tipoMat(c) !== fTipo) return false;
       if (fCat !== "todas" && (fCat === "general" ? categoriaMat(c) !== "general" : clienteMat(c) !== fCat)) return false;
-      if (fEst === "vence") { var v = conVence(c); if (!v.venc && !v.pronto) return false; }
       return true;
     });
-    var totalVencidos = cursos.reduce(function (a, c) { var v = conVence(c); return a + v.venc + v.pronto; }, 0);
     var clientesFiltro = []; cursos.forEach(function (c) { var x = clienteMat(c); if (categoriaMat(c) === "cartera" && x && clientesFiltro.indexOf(x) < 0) clientesFiltro.push(x); });
     var abrir = function (c) { setErr(""); setEditando(c); };
 
@@ -410,7 +413,6 @@
         + ".v2k-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
         + ".v2k-basurero:hover{color:#c0392b;background:#fbe9e7}.v2k-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
       {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
-      {totalVencidos > 0 && <V2.Aviso tipo="alerta">{totalVencidos} archivo(s) vencido(s) o por vencer. Filtrá por “Con archivos por vencer” para verlos.</V2.Aviso>}
       <div className="v2-tarjeta" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
         <V2.Campo etiqueta="Buscar"><input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder="Nombre del material" style={V2.estiloInput} /></V2.Campo>
         <V2.Campo etiqueta="Tipo">
@@ -423,13 +425,7 @@
           <select value={fCat} onChange={function (e) { setFCat(e.target.value); }} style={V2.estiloInput}>
             <option value="todas">Todas</option>
             <option value="general">General</option>
-            {clientesFiltro.map(function (x) { return <option key={x} value={x}>Por cartera · {x}</option>; })}
-          </select>
-        </V2.Campo>
-        <V2.Campo etiqueta="Vencimiento">
-          <select value={fEst} onChange={function (e) { setFEst(e.target.value); }} style={V2.estiloInput}>
-            <option value="todos">Todos</option>
-            <option value="vence">Con archivos por vencer</option>
+            {clientesFiltro.map(function (x) { return <option key={x} value={x}>{x}</option>; })}
           </select>
         </V2.Campo>
         <span className="v2-sub">{filtrados.length} material(es) · tocá una fila para verla o editarla</span>
@@ -443,17 +439,11 @@
             <thead><tr><th>Material</th><th style={{ width: 150 }}>Tipo</th><th style={{ width: "34%" }}>Categoría</th><th>Contenido</th><th style={{ width: 48 }}></th></tr></thead>
             <tbody>
               {filtrados.map(function (c) {
-                var mats = materialesDe(c), v = conVence(c);
+                var mats = materialesDe(c);
                 return <React.Fragment key={c.id}>
                   <tr className="v2k-fila" tabIndex={0} role="button" aria-label={"Abrir " + c.nombre} style={c.activo ? {} : { opacity: 0.6 }}
                     onClick={function () { abrir(c); }} onKeyDown={function (e) { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrir(c); } }}>
-                    <td><div style={{ fontWeight: 700 }}>{c.nombre}</div>
-                      {c.descripcion && <span className="v2-sub">{c.descripcion}</span>}
-                      <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
-                        {!c.activo && <V2.Chip color={V2.C.muted}>Inactivo</V2.Chip>}
-                        {v.venc > 0 && <V2.Chip color={V2.C.danger}>{v.venc} vencido(s)</V2.Chip>}
-                        {v.pronto > 0 && <V2.Chip color={V2.C.warn}>{v.pronto} vence(n) pronto</V2.Chip>}
-                      </span></td>
+                    <td><div style={{ fontWeight: 700 }} title={c.activo ? "" : "Inactivo: los gestores no lo ven"}>{c.nombre}</div></td>
                     <td data-label="Tipo" onClick={function (e) { e.stopPropagation(); }}>
                       {puedeEditar ? <select aria-label={"Tipo de " + c.nombre} value={tipoMat(c)} onChange={function (e) { cambiarEnGrilla(c, { tipo: e.target.value }); }} onKeyDown={function (e) { e.stopPropagation(); }}
                         style={Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 })}>
@@ -462,7 +452,7 @@
                     </td>
                     <td data-label="Categoría">
                       {puedeEditar ? <SelectorCategoria material={c} catalogo={catalogo} compacto onChange={function (patch) { cambiarEnGrilla(c, patch); }} /> : textoCategoria(c)}
-                      {categoriaMat(c) === "cartera" && !clienteMat(c) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>Elegí el cliente para que se guarde</span>}
+                      {categoriaMat(c) === "cartera" && (!clienteMat(c) || (!carteraMat(c) && carterasDeCliente(catalogo, clienteMat(c)).length > 1)) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>{!clienteMat(c) ? "Elegí el cliente" : "Elegí la cartera"} para que se guarde</span>}
                     </td>
                     <td data-label="Contenido"><span style={{ fontSize: 12, color: V2.C.muted }}>{mats.length} archivo(s){c.evaluacion ? (" · examen de " + (c.evaluacion.preguntas || []).length + " pregunta(s)") : " · sin examen"}{c.asignadosA && c.asignadosA.length ? (" · " + c.asignadosA.length + " asignado(s)") : ""}</span></td>
                     <td style={{ textAlign: "right" }}>
