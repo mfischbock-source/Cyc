@@ -213,7 +213,7 @@ V2.calificar = function (score, niveles) {
 // `niveles`) = una única escala "Escala general" predeterminada.
 V2.normalizarEscalas = function (x) {
   var lista = (x && Array.isArray(x.escalas) && x.escalas.length) ? x.escalas
-    : [{ id: "general", nombre: "Escala general", niveles: (x && x.niveles && x.niveles.length) ? x.niveles : V2.NIVELES_DEFECTO, parametros: [], predeterminada: true }];
+    : [{ id: "general", nombre: "Calificación general", niveles: (x && x.niveles && x.niveles.length) ? x.niveles : V2.NIVELES_DEFECTO, parametros: [], predeterminada: true }];
   var out = lista.map(function (e, i) {
     return { id: e.id || ("escala" + i), nombre: e.nombre || ("Escala " + (i + 1)), niveles: (e.niveles && e.niveles.length) ? e.niveles : V2.NIVELES_DEFECTO,
       parametros: Array.isArray(e.parametros) ? e.parametros : [], predeterminada: !!e.predeterminada };

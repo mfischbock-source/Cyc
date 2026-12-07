@@ -79,9 +79,9 @@
     var movidos = esc.parametros.filter(function (pid) { return escalaActual(pid); });
 
     var guardar = function () {
-      if (!esc.nombre.trim()) { setMsg({ tipo: "error", texto: "Poné un nombre a la escala." }); return; }
+      if (!esc.nombre.trim()) { setMsg({ tipo: "error", texto: "Poné un nombre a la calificación." }); return; }
       if (error) { setMsg({ tipo: "error", texto: error }); return; }
-      if (props.escalas.some(function (e) { return e.id !== esc.id && e.nombre.trim().toLowerCase() === esc.nombre.trim().toLowerCase(); })) { setMsg({ tipo: "error", texto: "Ya hay una escala con ese nombre." }); return; }
+      if (props.escalas.some(function (e) { return e.id !== esc.id && e.nombre.trim().toLowerCase() === esc.nombre.trim().toLowerCase(); })) { setMsg({ tipo: "error", texto: "Ya hay una calificación con ese nombre." }); return; }
       // Un parámetro va en una sola escala: se saca de las otras. Si esta queda predeterminada, las demás dejan de serlo.
       var nueva = Object.assign({}, esc, { niveles: copiaNiveles(V2.ordenarNiveles(niveles)) });
       var lista = props.escalas.map(function (e) {
@@ -94,32 +94,32 @@
       if (!props.escala) lista.push(nueva);
       setGuardando(true);
       guardarEscalas(lista)
-        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó la escala “" + nueva.nombre.trim() + "”." }); })
+        .then(function () { setGuardando(false); props.onVolver({ tipo: "ok", texto: "Se guardó la calificación “" + nueva.nombre.trim() + "”." }); })
         .catch(function (e) { setGuardando(false); setMsg({ tipo: "error", texto: "No se pudo guardar: " + ((e && e.message) || e) }); });
     };
     var input = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", font: "inherit", fontSize: 13 });
     var resPrueba = !error ? V2.calificar(+prueba, niveles) : null;
 
     return <div style={{ maxWidth: 900 }}>
-      <div style={{ marginBottom: 12 }}><V2.Boton tipo="link" onClick={function () { props.onVolver(null); }}>← Volver a las escalas</V2.Boton></div>
-      <V2.Tarjeta titulo={props.escala ? ("Escala · " + props.escala.nombre) : "Nueva escala de calificación"}>
+      <div style={{ marginBottom: 12 }}><V2.Boton tipo="link" onClick={function () { props.onVolver(null); }}>← Volver a las calificaciones</V2.Boton></div>
+      <V2.Tarjeta titulo={props.escala ? ("Calificación · " + props.escala.nombre) : "Nueva calificación"}>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
           <div style={{ flex: "1 1 240px" }}>
-            <label htmlFor="esc-nombre" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Nombre</label>
-            <input id="esc-nombre" value={esc.nombre} onChange={function (e) { set({ nombre: e.target.value }); }} placeholder="Ej: Escala Santander" style={input} />
+            <label htmlFor="esc-nombre" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Nombre de calificación</label>
+            <input id="esc-nombre" value={esc.nombre} onChange={function (e) { set({ nombre: e.target.value }); }} placeholder="Ej: Calificación Santander" style={input} />
           </div>
           <div style={{ flex: "2 1 320px" }}>
-            <label htmlFor="esc-parametros" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Parámetros de análisis que usan esta escala</label>
+            <label htmlFor="esc-parametros" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Parámetro de análisis aplicable</label>
             {V2.DesplegableMulti
               ? <V2.DesplegableMulti id="esc-parametros" items={itemsPar} seleccion={esc.parametros} todos="Ninguno elegido" vacio="Todavía no hay parámetros"
                   buscador="Buscar parámetro…" onChange={function (n) { set({ parametros: n }); }} />
               : null}
-            {movidos.length > 0 && <div className="v2-sub" style={{ marginTop: 4, color: V2.C.warn }}>{movidos.length} parámetro{movidos.length === 1 ? "" : "s"} se pasa{movidos.length === 1 ? "" : "n"} a esta escala desde otra.</div>}
+            {movidos.length > 0 && <div className="v2-sub" style={{ marginTop: 4, color: V2.C.warn }}>{movidos.length} parámetro{movidos.length === 1 ? "" : "s"} se pasa{movidos.length === 1 ? "" : "n"} a esta calificación desde otra.</div>}
           </div>
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 14 }}>
           <input type="checkbox" checked={esc.predeterminada} disabled={props.escala && props.escala.predeterminada} onChange={function (e) { set({ predeterminada: e.target.checked }); }} style={{ accentColor: V2.C.green }} />
-          <span>Escala predeterminada <span className="v2-sub" style={{ display: "inline" }}>· se usa para los parámetros sin escala asignada, el análisis “a medida” y los análisis anteriores</span></span>
+          <span>Calificación predeterminada <span className="v2-sub" style={{ display: "inline" }}>· se usa para los parámetros sin calificación asignada, el análisis “a medida” y los análisis anteriores</span></span>
         </label>
 
         <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Niveles <span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>· según el % de cumplimiento de los atributos; cada nivel va desde su % hasta el siguiente</span></div>
@@ -167,7 +167,7 @@
 
         {error && <div style={{ marginTop: 12 }}><V2.Aviso tipo="error">{error}</V2.Aviso></div>}
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-          <V2.Boton onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : (props.escala ? "Guardar cambios" : "Crear escala")}</V2.Boton>
+          <V2.Boton onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : (props.escala ? "Guardar cambios" : "Crear calificación")}</V2.Boton>
           <V2.Boton tipo="secundario" onClick={function () { props.onVolver(null); }}>Volver</V2.Boton>
         </div>
         {msg && <div ref={msgRef} style={{ marginTop: 10 }}><V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso></div>}
@@ -183,7 +183,7 @@
     var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];
     var stM = useState(null); var msg = stM[0], setMsg = stM[1];
 
-    if (par.cargando) return <V2.Cargando texto="Cargando escalas…" />;
+    if (par.cargando) return <V2.Cargando texto="Cargando calificaciones…" />;
     if (editando) return <EditorEscala escala={editando.escala} escalas={escalas} parametros={par.lista} onVolver={function (m) { setEditando(null); setMsg(m); }} />;
 
     var porId = {}; par.lista.forEach(function (p) { porId[p.id] = p; });
@@ -193,7 +193,7 @@
     var eliminar = function (e) {
       var lista = escalas.filter(function (x) { return x.id !== e.id; }).map(copiaEscala);
       guardarEscalas(lista)
-        .then(function () { setBorrando(null); setMsg({ tipo: "ok", texto: "Se eliminó la escala “" + e.nombre + "”. Sus parámetros pasan a la predeterminada." }); })
+        .then(function () { setBorrando(null); setMsg({ tipo: "ok", texto: "Se eliminó la calificación “" + e.nombre + "”. Sus parámetros pasan a la predeterminada." }); })
         .catch(function (er) { setBorrando(null); setMsg({ tipo: "error", texto: "No se pudo eliminar: " + ((er && er.message) || er) }); });
     };
 
@@ -203,13 +203,13 @@
         + ".v2c-basurero:hover{color:#c0392b;background:#fbe9e7}.v2c-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
       {msg && <V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso>}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <span className="v2-sub"><b className="v2-num">{escalas.length}</b> escala{escalas.length === 1 ? "" : "s"} de calificación · cada parámetro de análisis se califica con la escala que lo tiene asignado · Tocá una fila para verla o editarla</span>
-        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setMsg(null); setEditando({ escala: null }); }}>+ Nueva escala</V2.Boton></span>
+        <span className="v2-sub"><b className="v2-num">{escalas.length}</b> calificaci{escalas.length === 1 ? "ón" : "ones"} · cada parámetro de análisis se califica con la que lo tiene asignado · Tocá una fila para verla o editarla</span>
+        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setMsg(null); setEditando({ escala: null }); }}>+ Nueva calificación</V2.Boton></span>
       </div>
 
       <div className="v2-tabla-caja">
         <table className="v2-tabla v2-tarjetas">
-          <thead><tr><th>Escala</th><th style={{ width: "32%" }}>Niveles</th><th>Parámetros de análisis</th><th style={{ width: 48 }}></th></tr></thead>
+          <thead><tr><th style={{ width: "40%" }}>Nombre de calificación</th><th>Parámetro de análisis aplicable</th><th style={{ width: 48 }}></th></tr></thead>
           <tbody>
             {escalas.map(function (e) {
               var pars = e.parametros.map(function (pid) { return porId[pid]; }).filter(Boolean);
@@ -217,13 +217,12 @@
                 <tr className="v2c-fila" tabIndex={0} role="button" aria-label={"Abrir " + e.nombre}
                   onClick={function () { setMsg(null); setEditando({ escala: e }); }}
                   onKeyDown={function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setMsg(null); setEditando({ escala: e }); } }}>
-                  <td><div style={{ fontWeight: 700 }}>{e.nombre}</div>{e.predeterminada && <V2.Chip color={V2.C.info}>Predeterminada</V2.Chip>}</td>
-                  <td data-label="Niveles"><BarraNiveles niveles={e.niveles} />
+                  <td><div style={{ fontWeight: 700, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{e.nombre}{e.predeterminada && <V2.Chip color={V2.C.info}>Predeterminada</V2.Chip>}</div>
                     <span className="v2-sub v2-num">{V2.ordenarNiveles(e.niveles).map(function (n, i, arr) { return n.nombre + " " + n.desde + "–" + (arr[i + 1] ? arr[i + 1].desde - 1 : 100) + "%"; }).join(" · ")}</span></td>
-                  <td data-label="Parámetros">
+                  <td data-label="Parámetro aplicable">
                     {pars.length ? <span style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{pars.map(function (p) { return <V2.Chip key={p.id}>{V2.etiquetaParametro(p)}</V2.Chip>; })}</span>
-                      : <span className="v2-sub">{e.predeterminada ? ("Los que no tienen escala asignada" + (sinEscala.length ? (" (" + sinEscala.length + ")") : "")) : "Ninguno"}</span>}
-                    {e.predeterminada && pars.length > 0 && sinEscala.length > 0 && <span className="v2-sub">+ {sinEscala.length} sin escala asignada</span>}
+                      : <span className="v2-sub">{e.predeterminada ? ("Los que no tienen calificación asignada" + (sinEscala.length ? (" (" + sinEscala.length + ")") : "")) : "Ninguno"}</span>}
+                    {e.predeterminada && pars.length > 0 && sinEscala.length > 0 && <span className="v2-sub">+ {sinEscala.length} sin calificación asignada</span>}
                   </td>
                   <td style={{ textAlign: "right" }}>
                     {!e.predeterminada && <button type="button" className="v2c-basurero" title={"Eliminar " + e.nombre} aria-label={"Eliminar " + e.nombre}
@@ -234,9 +233,9 @@
                     </button>}
                   </td>
                 </tr>
-                {borrando === e.id && <tr><td colSpan={4} style={{ padding: "0 10px 10px" }}>
+                {borrando === e.id && <tr><td colSpan={3} style={{ padding: "0 10px 10px" }}>
                   <V2.Aviso tipo="alerta">
-                    ¿Eliminar la escala “{e.nombre}”? Sus parámetros pasan a calificarse con la predeterminada{pred ? (" (“" + pred.nombre + "”)") : ""}.{" "}
+                    ¿Eliminar la calificación “{e.nombre}”? Sus parámetros pasan a calificarse con la predeterminada{pred ? (" (“" + pred.nombre + "”)") : ""}.{" "}
                     <V2.Boton tipo="peligro" chico onClick={function () { eliminar(e); }}>Sí, eliminar</V2.Boton>{" "}
                     <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
                   </V2.Aviso>
@@ -246,7 +245,7 @@
           </tbody>
         </table>
       </div>
-      <div className="v2-sub" style={{ marginTop: 8 }}>Si cambiás una escala, las calificaciones que ya se ven en Buscar y analizar se recalculan con la escala nueva.</div>
+      <div className="v2-sub" style={{ marginTop: 8 }}>Si cambiás una calificación, lo que ya se ve en Buscar y analizar se recalcula con la versión nueva.</div>
     </div>;
   }
 
