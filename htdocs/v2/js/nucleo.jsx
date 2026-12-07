@@ -206,23 +206,52 @@ V2.calificar = function (score, niveles) {
   var i = lista.indexOf(elegido), sig = lista[i + 1];
   return { nombre: elegido.nombre, color: V2.COLORES_NIVEL[elegido.color] || elegido.color || V2.C.muted, desde: +elegido.desde || 0, hasta: sig ? (+sig.desde - 1) : 100 };
 };
+// ── Escalas de calificación por parámetro (07/12/2026) ────────────────────────────────────
+// configuracion/calificacion = {escalas: [{id, nombre, niveles, parametros: [ids de parámetro], predeterminada}],
+// niveles (copia de la predeterminada, compatibilidad)}. Cada parámetro de análisis se califica con la
+// escala que lo tiene asignado; si ninguna lo tiene, con la predeterminada. Docs viejos (solo
+// `niveles`) = una única escala "Escala general" predeterminada.
+V2.normalizarEscalas = function (x) {
+  var lista = (x && Array.isArray(x.escalas) && x.escalas.length) ? x.escalas
+    : [{ id: "general", nombre: "Escala general", niveles: (x && x.niveles && x.niveles.length) ? x.niveles : V2.NIVELES_DEFECTO, parametros: [], predeterminada: true }];
+  var out = lista.map(function (e, i) {
+    return { id: e.id || ("escala" + i), nombre: e.nombre || ("Escala " + (i + 1)), niveles: (e.niveles && e.niveles.length) ? e.niveles : V2.NIVELES_DEFECTO,
+      parametros: Array.isArray(e.parametros) ? e.parametros : [], predeterminada: !!e.predeterminada };
+  });
+  if (!out.some(function (e) { return e.predeterminada; })) out[0].predeterminada = true;
+  return out;
+};
+V2.escalas = V2.normalizarEscalas(null);
 V2.niveles = V2.NIVELES_DEFECTO;
+V2.escalaPredeterminada = function () { return V2.escalas.filter(function (e) { return e.predeterminada; })[0] || V2.escalas[0]; };
+V2.escalaDeParametro = function (parametroId) {
+  var e = parametroId ? V2.escalas.filter(function (x) { return x.parametros.indexOf(parametroId) >= 0; })[0] : null;
+  return e || V2.escalaPredeterminada();
+};
+V2.nivelesPara = function (parametroId) { return V2.escalaDeParametro(parametroId).niveles; };
+// Calificación de un resultado de analisis_v2, con la escala de SU parámetro (vigente).
+V2.parametroDeResultado = function (r) {
+  if (!r) return "";
+  if (r.parametroId) return r.parametroId;
+  var m = String(r.metodoId || ""); return m.indexOf("param-") === 0 ? m.slice(6) : "";
+};
+V2.calificarResultado = function (r) { return r ? V2.calificar(r.score, V2.nivelesPara(V2.parametroDeResultado(r))) : null; };
 V2._nivSubs = []; V2._nivUnsub = null;
-// Hook: niveles vigentes (se escuchan en vivo; un solo listener para toda la app).
+// Hook: escalas vigentes (se escuchan en vivo; un solo listener para toda la app). Devuelve la lista.
 V2.useNiveles = function () {
-  var st = useState(V2.niveles); var niv = st[0], setNiv = st[1];
+  var st = useState(V2.escalas); var esc = st[0], setEsc = st[1];
   useEffect(function () {
-    V2._nivSubs.push(setNiv);
+    V2._nivSubs.push(setEsc);
     if (!V2._nivUnsub && V2.db) {
       V2._nivUnsub = V2.db.collection("configuracion").doc("calificacion").onSnapshot(function (d) {
-        var x = d && d.exists ? d.data() : null;
-        V2.niveles = (x && x.niveles && x.niveles.length) ? x.niveles : V2.NIVELES_DEFECTO;
-        V2._nivSubs.forEach(function (f) { f(V2.niveles); });
+        V2.escalas = V2.normalizarEscalas(d && d.exists ? d.data() : null);
+        V2.niveles = V2.escalaPredeterminada().niveles;
+        V2._nivSubs.forEach(function (f) { f(V2.escalas); });
       }, function () {});
     }
-    return function () { V2._nivSubs = V2._nivSubs.filter(function (f) { return f !== setNiv; }); };
+    return function () { V2._nivSubs = V2._nivSubs.filter(function (f) { return f !== setEsc; }); };
   }, []);
-  return niv;
+  return esc;
 };
 
 // Hash corto de un texto (identifica un prompt "a medida": mismo texto = mismos resultados guardados).

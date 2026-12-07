@@ -73,6 +73,7 @@
 
   // ── Editor (crear o editar un parámetro) ───────────────────────────────────────────────
   function EditorParametro(props) { // {parametro|null, lista, clientes, metodos, onVolver}
+    V2.useNiveles();   // para mostrar con qué escala se califica (y actualizarlo en vivo)
     var p = props.parametro;
     var original = inicialDe(p);
     var borradorIni = useState(function () { return leerBorrador(p); })[0];
@@ -214,6 +215,10 @@
           <span>Predeterminado para {cliente}{!hermanos.length ? " (es el único)" : (predActual && predet ? (" · reemplaza a “" + predActual.nombre + "”") : "")}</span>
         </label>}
 
+        <div style={{ fontSize: 13, marginBottom: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <b>Se califica con:</b> <V2.Chip>{V2.escalaDeParametro(p ? p.id : "").nombre}</V2.Chip>
+          <span className="v2-sub" style={{ display: "inline" }}>{p && V2.escalas.some(function (e) { return e.parametros.indexOf(p.id) >= 0; }) ? "" : "(la escala predeterminada) · "}se cambia en <a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a></span>
+        </div>
         <div className="v2-sub" style={{ marginBottom: 10, lineHeight: 1.5 }}>
           <b>Atributos a revisar:</b> lo que la IA verifica en cada llamada. Cada atributo se marca como cumplido o no; el % de cumplimiento (según la ponderación) define la calificación
           (<a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a>).

@@ -85,7 +85,7 @@
       case "duracion": return V2.fmtDur(r.durSeg || f.durSeg);
       case "tipif": return r.tipif || f.tipif || "";
       case "parametro": return r.metodoTitulo || "";
-      case "calificacion": if (!valida) return "No apta"; var n = V2.calificar(s); return n ? n.nombre : "";
+      case "calificacion": if (!valida) return "No apta"; var n = V2.calificarResultado(r); return n ? n.nombre : "";
       case "cumplimiento": return valida && s !== null ? Math.round(s) : "";
       case "temasCumplidos": return esBinario(an) ? cr.filter(function (c) { return c && c.puntaje === 100; }).map(nom).join(" · ") : "";
       case "temasNoCumplidos": return esBinario(an) ? cr.filter(function (c) { return c && c.puntaje === 0; }).map(function (c) { return nom(c) + (c.comentario ? (": " + c.comentario) : ""); }).join(" · ") : "";

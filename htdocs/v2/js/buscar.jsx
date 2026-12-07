@@ -106,12 +106,14 @@
     if (!r || r.es_valida === false || typeof r.score !== "number") return "v2-score v2-score-na";
     return "v2-score";
   }
+  // Aceptan un % o un resultado de analisis_v2 (con resultado, usa la escala de su parámetro).
+  function nivelDe(x) { return (x && typeof x === "object") ? V2.calificarResultado(x) : V2.calificar(x); }
   function estiloNivel(score) {
-    var n = V2.calificar(score);
+    var n = nivelDe(score);
     return n ? { background: n.color + "14", color: n.color, borderColor: n.color + "55" } : {};
   }
-  function colorScore(s) { var n = V2.calificar(s); return n ? n.color : V2.C.muted; }
-  function nombreNivel(s) { var n = V2.calificar(s); return n ? n.nombre : "Sin calificación"; }
+  function colorScore(s) { var n = nivelDe(s); return n ? n.color : V2.C.muted; }
+  function nombreNivel(s) { var n = nivelDe(s); return n ? n.nombre : "Sin calificación"; }
   // ¿Los criterios vienen como cumple / no cumple (100 / 0)? (parámetros con tabla de temas)
   function esBinario(an) {
     var cr = Array.isArray(an && an.criterios) ? an.criterios : [];
@@ -304,8 +306,13 @@
     });
     var conScore = ultimos.filter(function (r) { return r.es_valida !== false && typeof r.score === "number"; });
     var prom = conScore.length ? Math.round(conScore.reduce(function (s, r) { return s + r.score; }, 0) / conScore.length) : null;
-    var niveles = V2.ordenarNiveles(V2.niveles), bajo = niveles[0];
-    var riesgo = conScore.filter(function (r) { var n = V2.calificar(r.score); return n && n.nombre === bajo.nombre; }).length;
+    var bajos = {}; V2.escalas.forEach(function (e) { bajos[V2.ordenarNiveles(e.niveles)[0].nombre] = 1; });
+    var nombresBajos = Object.keys(bajos);
+    var bajo = { nombre: nombresBajos.length === 1 ? nombresBajos[0] : "nivel más bajo" };
+    var riesgo = conScore.filter(function (r) {
+      var esc = V2.escalaDeParametro(V2.parametroDeResultado(r)), n = V2.calificarResultado(r);
+      return n && n.nombre === V2.ordenarNiveles(esc.niveles)[0].nombre;
+    }).length;
     var item = function (val, label, title) {
       return <div className="v2-kpi" title={title}><b>{val === null ? "—" : val}</b><span>{label}</span></div>;
     };
@@ -353,7 +360,7 @@
     }
     var s = typeof r.score === "number" ? r.score : null;
     if (s === null) return <button type="button" className={claseScore(r)} title={tit} onClick={props.onClick}>Sin score</button>;
-    return <button type="button" className={claseScore(r)} style={estiloNivel(s)} title={tit + " · " + Math.round(s) + "% de cumplimiento"} onClick={props.onClick}>{nombreNivel(s)} · {Math.round(s)}%</button>;
+    return <button type="button" className={claseScore(r)} style={estiloNivel(r)} title={tit + " · " + Math.round(s) + "% de cumplimiento"} onClick={props.onClick}>{nombreNivel(r)} · {Math.round(s)}%</button>;
   }
 
   var estiloBotonAnalizar = { font: "inherit", fontSize: 12, fontWeight: 600, color: V2.C.green, background: "none", border: "1px dashed " + V2.C.paleB, borderRadius: 6, padding: "3px 9px", cursor: "pointer" };
@@ -609,7 +616,7 @@
     linea("DASA · Calidad de audios · Detalle de la calificación");
     linea("======================================================");
     if (r.es_valida === false) linea("Calificación: NO APTA (" + ((an.motivo_invalida || an.motivo) || "sin motivo") + ")");
-    else linea("Calificación: " + nombreNivel(s) + (s !== null ? (" (" + Math.round(s) + "% de cumplimiento de los atributos)") : ""));
+    else linea("Calificación: " + nombreNivel(r) + (s !== null ? (" (" + Math.round(s) + "% de cumplimiento de los atributos)") : ""));
     linea("Análisis: " + (r.metodoTitulo || "—") + " · " + V2.fmtFecha(r.analizadoEn) + (r.analizadoPor ? (" · por " + r.analizadoPor) : ""));
     linea();
     linea("LLAMADA");
@@ -649,7 +656,7 @@
   // Nombre legible: fecha_cliente_ID[_calificación].wav
   function nombreAudio(grab, f, r, blob) {
     var ext = (/\.(wav|mp3|gsm|ogg)$/i.exec(String(grab)) || [])[1] || (blob && blob.type.indexOf("mpeg") >= 0 ? "mp3" : "wav");
-    var nivel = r ? (r.es_valida === false ? "no_apta" : (typeof r.score === "number" ? nombreNivel(r.score) : "")) : "";
+    var nivel = r ? (r.es_valida === false ? "no_apta" : (typeof r.score === "number" ? nombreNivel(r) : "")) : "";
     var partes = [String(f.inicio || (r && r.fecha) || "").slice(0, 10), (r && r.cliente) || f.cliente, (r && r.idLlamada) || f.idLlamada, nivel].filter(Boolean);
     return (partes.length ? partes.map(nombreSeguro).join("_") : nombreSeguro(String(grab).split(/[\\/]/).pop())) + "." + ext.toLowerCase();
   }
@@ -699,9 +706,9 @@
     var dato = function (etiqueta, valor) { return <div><span className="v2-sub" style={{ textTransform: "uppercase", letterSpacing: ".06em" }}>{etiqueta}</span>{valor}</div>; };
     return <V2.Modal titulo="Cómo se llegó a esta calificación" onCerrar={props.onCerrar} ancho={820}>
       <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-        <span className="v2-num" style={{ fontSize: 30, fontWeight: 500, color: colorScore(s) }}>{s !== null ? (Math.round(s) + "%") : "—"}</span>
+        <span className="v2-num" style={{ fontSize: 30, fontWeight: 500, color: colorScore(r) }}>{s !== null ? (Math.round(s) + "%") : "—"}</span>
         <div>
-          <div style={{ fontWeight: 700, color: colorScore(s) }}>{s !== null ? nombreNivel(s) : "Sin calificación"}<span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>{s !== null ? (esBinario(an) ? " · cumplimiento de los atributos" : " · puntaje") : ""}</span></div>
+          <div style={{ fontWeight: 700, color: colorScore(r) }}>{s !== null ? nombreNivel(r) : "Sin calificación"}<span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>{s !== null ? (esBinario(an) ? " · cumplimiento de los atributos" : " · puntaje") : ""}</span></div>
           <span className="v2-sub">{r.metodoTitulo || "—"} · analizado el {fechaAn}{r.analizadoPor ? (" por " + r.analizadoPor) : ""}</span>
         </div>
         {props.lista && props.lista.length > 1 && props.onElegir && <label style={{ marginLeft: "auto", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
@@ -946,8 +953,8 @@
         usuario: fila.usuario || "", dni: fila.dni || "", titular: fila.titular || "", tipif: fila.tipif || "", durSeg: fila.durSeg || 0,
         transcripcion: transcripcion, motorTranscripcion: motorTranscripcion || "",
         analisis: analisisObj, score: score, scoreExacto: score, escala: analisisObj.escala || "",
-        etiqueta: (typeof score === "number") ? nombreNivel(score) : "", es_valida: analisisObj.es_valida !== false,
-        calificacion: (typeof score === "number" && analisisObj.es_valida !== false) ? nombreNivel(score) : "", cumplimiento: score,
+        etiqueta: (typeof score === "number") ? nombreNivel({ score: score, parametroId: metodo.parametroId }) : "", es_valida: analisisObj.es_valida !== false,
+        calificacion: (typeof score === "number" && analisisObj.es_valida !== false) ? nombreNivel({ score: score, parametroId: metodo.parametroId }) : "", cumplimiento: score,
         analizadoPor: (V2.usuario && (V2.usuario.nombre || V2.usuario.email)) || "", analizadoEn: new Date().toISOString()
       };
       if (metodo.modo) { doc.modo = metodo.modo; doc.promptUsado = metodo.prompt; }
