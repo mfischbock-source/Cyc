@@ -212,6 +212,9 @@
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var stDrag = useState(false); var drag = stDrag[0], setDrag = stDrag[1];
     var stQG = useState(""); var qG = stQG[0], setQG = stQG[1];
+    var stVi = useState(""); var viendo = stVi[0], setViendo = stVi[1];          // archivo con la vista previa abierta
+    var stQE = useState(false); var quitandoEx = stQE[0], setQuitandoEx = stQE[1]; // confirmación de "Quitar examen"
+    var examenRef = useRef(null);
     var set = function (patch) { setC(function (prev) { return Object.assign({}, prev, patch); }); };
 
     var carteras = props.gestores.map(function (g) { return g.cliente || g.cartera; })
@@ -286,6 +289,10 @@
               </select>
             </V2.Campo>
             <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
+            <V2.Campo etiqueta="Examen">
+              <V2.Boton tipo="link" chico onClick={function () { if (examenRef.current) examenRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+                {c.evaluacion ? ("Sí · " + (c.evaluacion.preguntas || []).length + " pregunta(s) · editar ↓") : "No tiene · agregar ↓"}</V2.Boton>
+            </V2.Campo>
             {c.id && !c.activo && <V2.Boton tipo="secundario" chico title="Este material está inactivo: los gestores no lo ven" onClick={function () { set({ activo: true }); }}>Inactivo · activar</V2.Boton>}
           </div>
         </div>
@@ -304,25 +311,44 @@
         </div>
         {!c.materiales.length && <div className="v2-sub" style={{ textAlign: "center" }}>Todavía no hay material.</div>}
         {c.materiales.map(function (m, j) {
-          return <div key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "7px 9px", background: V2.C.bg, borderRadius: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
-            <input value={m.titulo} onChange={function (e) { setMat(j, { titulo: e.target.value }); }} style={Object.assign({}, V2.estiloInput, { flex: "1 1 200px" })} />
-            {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">abrir ↗</a>}
-            <V2.Boton tipo="link" chico title="Subir" onClick={function () { moverMat(j, -1); }}>↑</V2.Boton>
-            <V2.Boton tipo="link" chico title="Bajar" onClick={function () { moverMat(j, 1); }}>↓</V2.Boton>
-            <V2.Boton tipo="peligro" chico onClick={function () { delMat(j); }}>✕</V2.Boton>
+          var enLinea = m.tipo === "audio" || m.tipo === "video" || m.tipo === "imagen";
+          var abierto = viendo === m.id;
+          return <div key={m.id} style={{ padding: "7px 9px", background: V2.C.bg, borderRadius: 8, marginBottom: 6 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
+              <input aria-label={"Título del archivo " + (j + 1)} value={m.titulo} onChange={function (e) { setMat(j, { titulo: e.target.value }); }} style={Object.assign({}, V2.estiloInput, { flex: "1 1 200px" })} />
+              {m.url && (enLinea
+                ? <V2.Boton tipo="secundario" chico onClick={function () { setViendo(abierto ? "" : m.id); }}>{abierto ? "Cerrar" : "Ver"}</V2.Boton>
+                : <a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-btn v2-btn-secundario v2-btn-chico" style={{ textDecoration: "none" }} title="Se abre en otra pestaña">Ver ↗</a>)}
+              {!m.url && <span className="v2-sub" style={{ display: "inline" }}>sin archivo</span>}
+              <V2.Boton tipo="peligro" chico title="Quitar este archivo" onClick={function () { delMat(j); }}>✕</V2.Boton>
+            </div>
+            {abierto && <div style={{ marginTop: 8 }}>
+              {m.tipo === "audio" && <audio controls autoPlay src={m.url} style={{ width: "100%" }} />}
+              {m.tipo === "video" && <video controls src={m.url} style={{ width: "100%", maxHeight: 420, borderRadius: 8, background: "#000" }} />}
+              {m.tipo === "imagen" && <img src={m.url} alt={m.titulo} style={{ maxWidth: "100%", maxHeight: 480, borderRadius: 8 }} />}
+              <div><a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">Abrir en otra pestaña ↗</a></div>
+            </div>}
           </div>;
         })}
       </V2.Tarjeta>
 
-      <V2.Tarjeta titulo="Examen (opcional)">
-        {!c.evaluacion && <V2.Boton tipo="secundario" chico onClick={function () { set({ evaluacion: { notaMinima: 6, preguntas: [preguntaVacia()] } }); }}>+ Agregar examen</V2.Boton>}
+      <div ref={examenRef}><V2.Tarjeta titulo="Examen">
+        {!c.evaluacion && <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="v2-sub" style={{ display: "inline" }}>Este material no tiene examen.</span>
+          <V2.Boton tipo="secundario" chico onClick={function () { set({ evaluacion: { notaMinima: 6, preguntas: [preguntaVacia()] } }); }}>+ Agregar examen</V2.Boton>
+        </div>}
         {c.evaluacion && <div>
           <div style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 10 }}>
             <V2.Campo etiqueta="Nota mínima para aprobar (1-10)">
               <input type="number" min="1" max="10" value={c.evaluacion.notaMinima} onChange={function (e) { setEv({ notaMinima: Math.max(1, Math.min(10, +e.target.value || 6)) }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
             </V2.Campo>
-            <V2.Boton tipo="peligro" chico onClick={function () { if (window.confirm("¿Quitar el examen del curso?")) set({ evaluacion: null }); }}>Quitar examen</V2.Boton>
+            {!quitandoEx && <V2.Boton tipo="peligro" chico onClick={function () { setQuitandoEx(true); }}>Quitar examen</V2.Boton>}
+            {quitandoEx && <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13 }}>¿Quitar el examen? Se borra al guardar.</span>
+              <V2.Boton tipo="peligro" chico onClick={function () { setQuitandoEx(false); set({ evaluacion: null }); }}>Sí, quitar</V2.Boton>
+              <V2.Boton tipo="secundario" chico onClick={function () { setQuitandoEx(false); }}>Cancelar</V2.Boton>
+            </span>}
           </div>
           {c.evaluacion.preguntas.map(function (p, i) {
             return <div key={i} style={{ border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, marginBottom: 10, background: V2.C.white }}>
@@ -330,23 +356,29 @@
                 <input value={p.preg} onChange={function (e) { setPreg(i, { preg: e.target.value }); }} placeholder={"Pregunta " + (i + 1)} style={Object.assign({}, V2.estiloInput, { flex: 1, fontSize: 14, fontWeight: 600 })} />
                 {c.evaluacion.preguntas.length > 1 && <V2.Boton tipo="peligro" chico onClick={function () { setEv({ preguntas: c.evaluacion.preguntas.filter(function (x, k) { return k !== i; }) }); }}>✕</V2.Boton>}
               </div>
-              {p.opciones.map(function (o, k) {
+              {(p.opciones || []).map(function (o, k) {
                 return <label key={k} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 5 }}>
                   <input type="radio" name={"correcta-" + i} checked={p.correcta === k} onChange={function () { setPreg(i, { correcta: k }); }} style={{ accentColor: V2.C.green }} title="Respuesta correcta" />
                   <input value={o} onChange={function (e) { setPreg(i, { opciones: p.opciones.map(function (x, n) { return n === k ? e.target.value : x; }) }); }} placeholder={"Opción " + (k + 1)}
                     style={Object.assign({}, V2.estiloInput, { flex: 1, borderColor: p.correcta === k ? V2.C.green : V2.C.border })} />
+                  {p.opciones.length > 2 && <V2.Boton tipo="link" chico title="Quitar esta opción" onClick={function (e) { e.preventDefault();
+                    var ops = p.opciones.filter(function (x, n) { return n !== k; });
+                    setPreg(i, { opciones: ops, correcta: p.correcta === k ? 0 : (p.correcta > k ? p.correcta - 1 : p.correcta) }); }}>✕</V2.Boton>}
                 </label>;
               })}
-              <div className="v2-sub">El punto marcado es la respuesta correcta.</div>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                {(p.opciones || []).length < 6 && <V2.Boton tipo="link" chico onClick={function () { setPreg(i, { opciones: (p.opciones || []).concat([""]) }); }}>+ Opción</V2.Boton>}
+                <span className="v2-sub" style={{ display: "inline" }}>El punto marcado es la respuesta correcta.</span>
+              </div>
             </div>;
           })}
           <V2.Boton tipo="secundario" chico onClick={function () { setEv({ preguntas: c.evaluacion.preguntas.concat([preguntaVacia()]) }); }}>+ Pregunta</V2.Boton>
         </div>}
-      </V2.Tarjeta>
+      </V2.Tarjeta></div>
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", margin: "6px 0 30px" }}>
         <V2.Boton tipo="secundario" onClick={props.onCancelar}>Cancelar</V2.Boton>
-        <V2.Boton onClick={guardar} disabled={guardando || !!subiendo}>{guardando ? "Guardando…" : "Guardar curso"}</V2.Boton>
+        <V2.Boton onClick={guardar} disabled={guardando || !!subiendo}>{guardando ? "Guardando…" : "Guardar"}</V2.Boton>
       </div>
     </div>;
   }
@@ -429,7 +461,7 @@
       {!filtrados.length ? <V2.Tarjeta><div className="v2-sub" style={{ textAlign: "center", padding: 16 }}>{cursos.length ? "Ningún material coincide con el filtro." : "Todavía no hay material. Creá el primero con “+ Nuevo material”."}</div></V2.Tarjeta>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Material</th><th style={{ width: 150 }}>Tipo</th><th style={{ width: "34%" }}>Categoría</th><th>Contenido</th><th style={{ width: 48 }}></th></tr></thead>
+            <thead><tr><th>Material</th><th style={{ width: 150 }}>Tipo</th><th style={{ width: "34%" }}>Categoría</th><th style={{ width: 90 }}>Archivos</th><th style={{ width: 150 }}>Examen</th><th style={{ width: 48 }}></th></tr></thead>
             <tbody>
               {filtrados.map(function (c) {
                 var mats = materialesDe(c);
@@ -447,7 +479,8 @@
                       {puedeEditar ? <SelectorCategoria material={c} catalogo={catalogo} compacto onChange={function (patch) { cambiarEnGrilla(c, patch); }} /> : textoCategoria(c)}
                       {categoriaMat(c) === "cartera" && (!clienteMat(c) || (!carteraMat(c) && carterasDeCliente(catalogo, clienteMat(c)).length > 1)) && <span style={{ display: "block", fontSize: 11, color: V2.C.warn, marginTop: 2 }}>{!clienteMat(c) ? "Elegí el cliente" : "Elegí la cartera"} para que se guarde</span>}
                     </td>
-                    <td data-label="Contenido"><span style={{ fontSize: 12, color: V2.C.muted }}>{mats.length} archivo(s){c.evaluacion ? (" · examen de " + (c.evaluacion.preguntas || []).length + " pregunta(s)") : " · sin examen"}{c.asignadosA && c.asignadosA.length ? (" · " + c.asignadosA.length + " asignado(s)") : ""}</span></td>
+                    <td data-label="Archivos" className="v2-num">{mats.length}</td>
+                    <td data-label="Examen">{c.evaluacion ? <V2.Chip color={V2.C.ok}>Sí · {(c.evaluacion.preguntas || []).length} pregunta{(c.evaluacion.preguntas || []).length === 1 ? "" : "s"}</V2.Chip> : <span className="v2-sub" style={{ display: "inline" }}>No</span>}</td>
                     <td style={{ textAlign: "right" }}>
                       {puedeEditar && <button type="button" className="v2k-basurero" title={"Borrar " + c.nombre} aria-label={"Borrar " + c.nombre}
                         onClick={function (e) { e.stopPropagation(); setBorrando(c.id); }} onKeyDown={function (e) { e.stopPropagation(); }}>
@@ -457,7 +490,7 @@
                       </button>}
                     </td>
                   </tr>
-                  {borrando === c.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
+                  {borrando === c.id && <tr><td colSpan={6} style={{ padding: "0 10px 10px" }}>
                     <V2.Aviso tipo="alerta">
                       ¿Borrar “{c.nombre}”? No se puede deshacer y los gestores dejan de verlo.{" "}
                       <V2.Boton tipo="peligro" chico onClick={function () { setBorrando(null); accion(datos.borrar(c.id), "No se pudo borrar"); }}>Sí, borrar</V2.Boton>{" "}
