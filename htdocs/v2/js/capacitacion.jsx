@@ -217,6 +217,92 @@
     out.intentos = Math.max(0, Math.min(20, Math.round(+ex.intentos || 0)));   // 0 = los de la configuración general
     return out;
   }
+  // ✨ Crear preguntas con IA (09/12/2026): pedido corto + dificultad + cantidad → generar_examen.php
+  // arma preguntas del tipo del examen (leyendo los PDF del material, si hay). Se revisan y se suman
+  // a las que ya tiene el examen (hechas a mano o con IA antes). Nada se guarda hasta "Guardar".
+  var URL_GENERAR = "../generar_examen.php";
+  var DIFICULTADES = [{ v: "facil", t: "Fácil" }, { v: "media", t: "Media" }, { v: "dificil", t: "Difícil" }];
+  function GeneradorPreguntasIA(props) { // {examen, material, onSumar(preguntas)}
+    var ex = props.examen, mat = props.material || {};
+    var stA = useState(false); var abierto = stA[0], setAbierto = stA[1];
+    var stP = useState(""); var pedido = stP[0], setPedido = stP[1];
+    var stD = useState("media"); var dif = stD[0], setDif = stD[1];
+    var stN = useState(5); var cant = stN[0], setCant = stN[1];
+    var stU = useState(true); var usarPdf = stU[0], setUsarPdf = stU[1];
+    var stG = useState(null); var gen = stG[0], setGen = stG[1];   // null | {cargando} | {error} | {preguntas, elegidas, pdfs, tipo}
+    var pdfs = (mat.materiales || []).filter(function (m) { return m.tipo === "pdf" && m.path && !m.link; });
+    var nombreTipo = (V2.TIPOS_EXAMEN.filter(function (t) { return t.id === ex.tipo; })[0] || {}).nombre || ex.tipo;
+    var generar = function () {
+      setGen({ cargando: true });
+      V2.api(URL_GENERAR, {
+        tipo: ex.tipo, pedido: pedido.trim(), dificultad: dif, cantidad: cant,
+        material: { nombre: mat.nombre || "", descripcion: mat.descripcion || "", archivos: (mat.materiales || []).map(function (m) { return m.titulo || ""; }) },
+        pdfs: usarPdf ? pdfs.map(function (m) { return m.path; }) : [],
+        existentes: ex.preguntas.map(function (p) { return p.preg; }).filter(function (t) { return String(t || "").trim(); })
+      }, 180000).then(function (r) {
+        setGen({ preguntas: r.preguntas || [], elegidas: (r.preguntas || []).map(function () { return true; }), pdfs: r.pdfsLeidos || [], tipo: ex.tipo });
+      }).catch(function (e) { setGen({ error: (e && e.message) || String(e) }); });
+    };
+    if (!abierto) return <div style={{ marginBottom: 12 }}>
+      <V2.Boton tipo="secundario" chico onClick={function () { setAbierto(true); }}>✨ Crear preguntas con IA</V2.Boton>
+      <span className="v2-sub" style={{ display: "inline", marginLeft: 8 }}>Pedile a la IA preguntas {nombreTipo.toLowerCase()} y sumalas a las de este examen.</span>
+    </div>;
+    var estArea = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" });
+    var listas = gen && gen.preguntas && gen.tipo === ex.tipo;
+    var nElegidas = listas ? gen.elegidas.filter(Boolean).length : 0;
+    return <div style={{ border: "1.5px dashed " + V2.C.green, borderRadius: 12, padding: 12, marginBottom: 12, background: V2.C.white }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <b style={{ fontSize: 13.5 }}>✨ Crear preguntas con IA · {nombreTipo}</b>
+        <span style={{ marginLeft: "auto" }}><V2.Boton tipo="link" chico onClick={function () { setAbierto(false); setGen(null); }}>Cerrar</V2.Boton></span>
+      </div>
+      <V2.Campo etiqueta="Qué querés que pregunte (corto)">
+        <textarea value={pedido} onChange={function (e) { setPedido(e.target.value); }} rows={2} style={estArea}
+          placeholder="Ej.: preguntas sobre validación de identidad y cómo responder cuando el deudor dice que no puede pagar" />
+      </V2.Campo>
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
+        <V2.Campo etiqueta="Dificultad">
+          <select value={dif} onChange={function (e) { setDif(e.target.value); }} style={V2.estiloInput}>
+            {DIFICULTADES.map(function (d) { return <option key={d.v} value={d.v}>{d.t}</option>; })}
+          </select>
+        </V2.Campo>
+        <V2.Campo etiqueta="Cantidad de preguntas">
+          <select value={cant} onChange={function (e) { setCant(+e.target.value); }} style={V2.estiloInput}>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map(function (n) { return <option key={n} value={n}>{n}</option>; })}
+          </select>
+        </V2.Campo>
+        {pdfs.length > 0 && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, paddingBottom: 8 }}>
+          <input type="checkbox" checked={usarPdf} onChange={function (e) { setUsarPdf(e.target.checked); }} style={{ accentColor: V2.C.green }} />
+          Basarse en {pdfs.length === 1 ? "el PDF" : ("los " + Math.min(3, pdfs.length) + " PDF")} del material
+        </label>}
+        <V2.Boton onClick={generar} disabled={!!(gen && gen.cargando) || (!pedido.trim() && !mat.nombre)}>{gen && gen.cargando ? "Creando…" : (listas ? "Crear otras" : "Crear preguntas")}</V2.Boton>
+      </div>
+      {!pdfs.length && <div className="v2-sub" style={{ marginTop: 6 }}>Este material no tiene PDF subidos: la IA se basa en el nombre, la descripción y tu pedido.</div>}
+      {gen && gen.cargando && <div className="v2-sub" style={{ marginTop: 10 }}>⏳ La IA está armando las preguntas{usarPdf && pdfs.length ? " (leyendo el material)" : ""}…</div>}
+      {gen && gen.error && <div style={{ marginTop: 10 }}><V2.Aviso tipo="error">{gen.error}</V2.Aviso></div>}
+      {listas && <div style={{ marginTop: 12 }}>
+        <div className="v2-sub" style={{ marginBottom: 6 }}>Tildá las que querés sumar. Después las podés editar como cualquier otra.{gen.pdfs.length ? (" Leyó: " + gen.pdfs.join(", ") + ".") : ""}</div>
+        {gen.preguntas.map(function (p, i) {
+          return <label key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "8px 10px", border: "1px solid " + V2.C.border, borderRadius: 8, marginBottom: 6, background: gen.elegidas[i] ? V2.C.green + "0d" : V2.C.bg, cursor: "pointer" }}>
+            <input type="checkbox" checked={gen.elegidas[i]} onChange={function (e) { var el = gen.elegidas.slice(); el[i] = e.target.checked; setGen(Object.assign({}, gen, { elegidas: el })); }} style={{ accentColor: V2.C.green, marginTop: 3 }} />
+            <span style={{ fontSize: 13 }}><b>{i + 1}. {p.preg}</b>
+              {p.opciones && <span style={{ display: "block", marginTop: 3 }}>{p.opciones.map(function (o, k) { return <span key={k} style={{ display: "block", color: k === p.correcta ? V2.C.green : V2.C.text, fontWeight: k === p.correcta ? 700 : 400 }}>{k === p.correcta ? "✓ " : "○ "}{o}</span>; })}</span>}
+              {typeof p.esperada === "string" && <span className="v2-sub" style={{ display: "block", marginTop: 3 }}>Esperada: {p.esperada}</span>}
+            </span>
+          </label>;
+        })}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <V2.Boton disabled={!nElegidas} onClick={function () {
+            props.onSumar(gen.preguntas.filter(function (p, i) { return gen.elegidas[i]; }));
+            setGen(null); setAbierto(false);
+          }}>Sumar {nElegidas} pregunta{nElegidas === 1 ? "" : "s"} al examen</V2.Boton>
+          <V2.Boton tipo="secundario" onClick={function () { setGen(null); }}>Descartar</V2.Boton>
+        </div>
+        <div className="v2-sub" style={{ marginTop: 6 }}>Se guardan con el botón Guardar del material, junto con las demás.</div>
+      </div>}
+      {gen && gen.preguntas && gen.tipo !== ex.tipo && <div className="v2-sub" style={{ marginTop: 10 }}>Cambiaste el tipo de examen: creá las preguntas de nuevo.</div>}
+    </div>;
+  }
+
   function EditorExamen(props) { // {examen, indice, cfg, onChange(ex), onQuitar}
     var ex = props.examen, cfgEx = props.cfg, tipoEx = ex.tipo, esc100 = cfgEx.escala === "100", i0 = props.indice;
     var stQ = useState(false); var quitando = stQ[0], setQuitando = stQ[1];
@@ -282,6 +368,12 @@
             : "Sin límite: ve todas las preguntas juntas y entrega cuando termina."}</span>
         </div>
       </div>
+      <GeneradorPreguntasIA examen={ex} material={props.material}
+        onSumar={function (nuevas) {
+          // Las preguntas vacías (la que trae un examen nuevo) se reemplazan; las cargadas se conservan.
+          var cargadas = ex.preguntas.filter(function (p) { return String(p.preg || "").trim(); });
+          setEv({ preguntas: cargadas.concat(nuevas) });
+        }} />
       {ex.preguntas.map(function (p, i) {
         return <div key={i} style={{ border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, marginBottom: 10, background: V2.C.white }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
@@ -470,7 +562,7 @@
           Un material puede no tener examen, tener uno o varios; cada uno con su tipo. Para completar el material el gestor tiene que aprobar todos.
         </div>
         {c.examenes.map(function (ex, k) {
-          return <EditorExamen key={ex.id} examen={ex} indice={k} cfg={cfgEx}
+          return <EditorExamen key={ex.id} examen={ex} indice={k} cfg={cfgEx} material={c}
             onChange={function (nuevo) { setExamen(k, nuevo); }}
             onQuitar={function () { set({ examenes: c.examenes.filter(function (x, n) { return n !== k; }) }); }} />;
         })}
