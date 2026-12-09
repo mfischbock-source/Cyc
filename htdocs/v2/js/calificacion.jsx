@@ -122,10 +122,10 @@
           <span>Calificación predeterminada <span className="v2-sub" style={{ display: "inline" }}>· se usa para los parámetros sin calificación asignada, el análisis “a medida” y los análisis anteriores</span></span>
         </label>
 
-        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Niveles <span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>· según el % de cumplimiento de los atributos; cada nivel va desde su % hasta el siguiente</span></div>
+        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Niveles <span className="v2-sub" style={{ display: "inline", fontWeight: 400 }}>· según el % de cumplimiento de los atributos; podés cambiar el “desde” y el “hasta” de cada nivel; el siguiente arranca en el % que sigue, así no quedan huecos</span></div>
         <div className="v2-tabla-caja">
           <table className="v2-tabla" style={{ minWidth: 520 }}>
-            <thead><tr><th>Calificación</th><th style={{ width: 110 }}>Desde (%)</th><th style={{ width: 90 }}>Hasta (%)</th><th style={{ width: 140 }}>Color</th><th style={{ width: 40 }}></th></tr></thead>
+            <thead><tr><th>Calificación</th><th style={{ width: 110 }}>Desde (%)</th><th style={{ width: 110 }}>Hasta (%)</th><th style={{ width: 140 }}>Color</th><th style={{ width: 40 }}></th></tr></thead>
             <tbody>
               {niveles.map(function (n, i) {
                 var sig = niveles[i + 1];
@@ -134,7 +134,9 @@
                   <td style={{ padding: 6 }}><input aria-label={"Nombre del nivel " + (i + 1)} value={n.nombre} placeholder="Ej: Excelente" onChange={function (e) { cambiar(i, { nombre: e.target.value }); }} style={input} /></td>
                   <td style={{ padding: 6 }}><input aria-label={"Desde, nivel " + (i + 1)} type="number" min="0" max="100" value={n.desde} disabled={i === 0} title={i === 0 ? "El primer nivel siempre empieza en 0%" : ""}
                     onChange={function (e) { cambiar(i, { desde: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) }); }} style={input} /></td>
-                  <td style={{ padding: 6 }} className="v2-num">{hasta >= n.desde ? hasta : "—"}</td>
+                  <td style={{ padding: 6 }}><input aria-label={"Hasta, nivel " + (i + 1)} type="number" min="0" max="100" value={sig ? hasta : 100} disabled={!sig}
+                    title={sig ? "Al cambiarlo, el nivel siguiente empieza en el % que sigue" : "El último nivel siempre llega a 100%"}
+                    onChange={function (e) { var h = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); cambiar(i + 1, { desde: h + 1 }); }} style={input} /></td>
                   <td style={{ padding: 6 }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 4, background: V2.COLORES_NIVEL[n.color] || V2.C.muted, flexShrink: 0 }} />
