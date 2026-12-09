@@ -259,7 +259,7 @@
       </div>
 
       <div className="v2-facetas-acciones">
-        <V2.Boton tipo="secundario" onClick={function () { V2.irA("auditorias"); }} style={{ marginRight: "auto" }} title="Los análisis que se guardaron">📁 Auditorías guardadas</V2.Boton>
+        <V2.Boton tipo="secundario" onClick={function () { V2.irA("auditorias"); }} style={{ marginRight: "auto" }} title="Los análisis que se guardaron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-3px", marginRight: 6 }}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 14l2 2 4-4" /></svg>Auditorías guardadas</V2.Boton>
         {props.onCargarManual && <V2.Boton tipo="secundario" onClick={props.onCargarManual} title="Subir audios que no están en Neotel para verlos en la grilla y analizarlos">⬆ Cargar audio manual</V2.Boton>}
         <V2.Boton tipo="secundario" onClick={props.onLimpiar}>Limpiar</V2.Boton>
         <V2.Boton onClick={props.onBuscar} disabled={!!errDias || !!errDeudor || props.buscando} style={{ minWidth: 160 }}>{props.buscando ? "Buscando…" : "Buscar"}</V2.Boton>
