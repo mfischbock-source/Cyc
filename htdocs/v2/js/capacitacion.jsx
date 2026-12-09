@@ -231,9 +231,11 @@
       return ult.indexOf(".") >= 0 ? EXT_IA.indexOf(ult.split(".").pop().toLowerCase()) >= 0 : (m.tipo === "pdf" || m.tipo === "doc");   // sin extensión en el path: por el tipo
     });
   }
+  // Indicación que arranca escrita (09/12/2026, editable): a quién va dirigido el examen.
+  var PEDIDO_IA_DEFECTO = "El examen es para gestores de cobranza que gestionan deudas morosas por llamadas, WhatsApp y mail.";
   function GeneradorPreguntasIA(props) { // {examen, material, onGuardar(preguntas) → Promise}
     var ex = props.examen, mat = props.material || {};
-    var stP = useState(""); var pedido = stP[0], setPedido = stP[1];
+    var stP = useState(PEDIDO_IA_DEFECTO); var pedido = stP[0], setPedido = stP[1];
     var stD = useState("media"); var dif = stD[0], setDif = stD[1];
     var stN = useState(5); var cant = stN[0], setCant = stN[1];
     var stG = useState(null); var gen = stG[0], setGen = stG[1];   // null | {cargando} | {error} | {preguntas, elegidas, leidos, noLeidos, tipo, guardando, guardado}
@@ -266,9 +268,10 @@
       {docs.length > 0
         ? <div className="v2-sub" style={{ marginBottom: 8 }}>Se arman con {docs.length === 1 ? "el documento" : ("los " + docs.length + " documentos")} del material: {docs.map(function (m) { return m.titulo; }).join(" · ")}.{otros ? (" Audios, videos e imágenes no se usan.") : ""}</div>
         : <V2.Aviso tipo="alerta">Para crear el examen, primero subí el material arriba (uno o varios documentos: PDF, Word, PowerPoint o Excel). La IA arma las preguntas con lo que dicen.</V2.Aviso>}
-      <V2.Campo etiqueta="Indicación para la IA (opcional, corta)">
+      <V2.Campo etiqueta="Indicación para la IA (se puede editar)">
         <textarea value={pedido} onChange={function (e) { setPedido(e.target.value); }} rows={2} style={estArea}
           placeholder="Ej.: enfocate en validación de identidad y en cómo responder cuando el deudor dice que no puede pagar" />
+        {pedido !== PEDIDO_IA_DEFECTO && <a href="#" className="v2-sub" style={{ cursor: "pointer" }} onClick={function (e) { e.preventDefault(); setPedido(PEDIDO_IA_DEFECTO); }}>↺ Volver al texto por defecto</a>}
       </V2.Campo>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
         <V2.Campo etiqueta="Dificultad">
