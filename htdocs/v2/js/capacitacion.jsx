@@ -117,7 +117,7 @@
     var pm = pc.materiales || {};
     var vistos = mats.filter(function (m) { return pm[m.id] && pm[m.id].visto; }).length;
     var total = mats.length;
-    var exs = V2.examenesDe(curso);   // 0, 1 o varios exámenes: hay que aprobarlos todos
+    var exs = V2.examenesActivos(curso);   // 0, 1 o varios exámenes activos: hay que aprobarlos todos
     var aprobados = exs.filter(function (ex, i) { var x = V2.progresoExamen(pc, ex, i); return x && x.aprobado; }).length;
     var examOk = aprobados === exs.length;
     var sospechoso = mats.some(function (m) { var x = pm[m.id]; return x && x.visto && (x.segundos || 0) < 15; });
@@ -215,6 +215,7 @@
     if (t !== "multiple" && ex.promptExtra) out.promptExtra = ex.promptExtra;
     out.tiempoPregunta = Math.max(0, Math.round(+ex.tiempoPregunta || 0));
     out.intentos = Math.max(0, Math.min(20, Math.round(+ex.intentos || 0)));   // 0 = los de la configuración general
+    out.activo = ex.activo !== false;   // 09/12/2026: solo los activos los ven y rinden los gestores
     return out;
   }
   // ✨ Crear preguntas con IA (09/12/2026): los exámenes se arman SIEMPRE con los documentos del material
@@ -308,9 +309,8 @@
     </div>;
   }
 
-  function EditorExamen(props) { // {examen, indice, cfg, onChange(ex), onQuitar}
-    var ex = props.examen, cfgEx = props.cfg, tipoEx = ex.tipo, esc100 = cfgEx.escala === "100", i0 = props.indice;
-    var stQ = useState(false); var quitando = stQ[0], setQuitando = stQ[1];
+  function EditorExamen(props) { // {examen, indice, cfg, material, onChange(ex), onGuardarExamen, onCerrar}
+    var ex = props.examen, cfgEx = props.cfg, tipoEx = ex.tipo, i0 = props.indice;
     var setEv = function (patch) { props.onChange(Object.assign({}, ex, patch)); };
     var setPreg = function (i, patch) { setEv({ preguntas: ex.preguntas.map(function (p, k) { return k === i ? Object.assign({}, p, patch) : p; }) }); };
     // Cambiar el tipo conserva el texto de cada pregunta (y lo que ya tenga de opciones / respuesta esperada).
@@ -325,27 +325,11 @@
     var estArea = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" });
     return <div data-examen={ex.id} style={{ border: "1.5px solid " + V2.C.border, borderRadius: 12, padding: 14, marginBottom: 14, background: V2.C.bg }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 12 }}>
-        <V2.Campo etiqueta={"Examen " + (i0 + 1) + " · nombre"} ancho={260}>
+        <V2.Campo etiqueta={"Examen " + (i0 + 1) + " · nombre"} ancho={320}>
           <input value={ex.nombre} onChange={function (e) { setEv({ nombre: e.target.value }); }} placeholder="Ej.: Examen teórico" style={Object.assign({}, V2.estiloInput, { fontWeight: 700 })} />
         </V2.Campo>
-        <V2.Campo etiqueta={esc100 ? "Nota mínima para aprobar (10-100)" : "Nota mínima para aprobar (1-10)"}>
-          <input type="number" min={esc100 ? 10 : 1} max={esc100 ? 100 : 10} step={esc100 ? 5 : 0.5} value={esc100 ? Math.round(ex.notaMinima * 10) : ex.notaMinima}
-            onChange={function (e) { var v = +e.target.value || 0; if (esc100) v = v / 10; setEv({ notaMinima: Math.max(1, Math.min(10, v || cfgEx.notaMinima)) }); }} style={Object.assign({}, V2.estiloInput, { width: 90 })} />
-        </V2.Campo>
-        <V2.Campo etiqueta="Intentos permitidos">
-          <select value={+ex.intentos || 0} onChange={function (e) { setEv({ intentos: +e.target.value || 0 }); }} style={Object.assign({}, V2.estiloInput, { width: 190 })}>
-            <option value={0}>Como la config. general ({cfgEx.reintentos})</option>
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map(function (n) { return <option key={n} value={n}>{n === 1 ? "1 intento" : (n + " intentos")}</option>; })}
-          </select>
-        </V2.Campo>
-        <span style={{ marginLeft: "auto" }}>
-          {!quitando && <V2.Boton tipo="peligro" chico onClick={function () { setQuitando(true); }}>Quitar examen</V2.Boton>}
-          {quitando && <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 13 }}>¿Quitar “{ex.nombre || "este examen"}”? Se borra al guardar.</span>
-            <V2.Boton tipo="peligro" chico onClick={function () { setQuitando(false); props.onQuitar(); }}>Sí, quitar</V2.Boton>
-            <V2.Boton tipo="secundario" chico onClick={function () { setQuitando(false); }}>Cancelar</V2.Boton>
-          </span>}
-        </span>
+        <span className="v2-sub" style={{ display: "inline", paddingBottom: 8 }}>Nota mínima, intentos y activar: en la grilla de arriba.</span>
+        <span style={{ marginLeft: "auto" }}><V2.Boton tipo="secundario" chico onClick={props.onCerrar}>Cerrar ▲</V2.Boton></span>
       </div>
       <div style={{ marginBottom: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: V2.C.muted, marginBottom: 6 }}>Tipo de examen</div>
@@ -473,10 +457,43 @@
     var cfgEx = V2.useConfigExamen();
     var setExamen = function (k, ex) { set({ examenes: c.examenes.map(function (x, n) { return n === k ? ex : x; }) }); };
     var agregarExamen = function () {
-      set({ examenes: c.examenes.concat([{ id: "ex" + Date.now().toString(36), nombre: "Examen " + (c.examenes.length + 1), tipo: "multiple", notaMinima: cfgEx.notaMinima, preguntas: [] }]) });
+      var id = "ex" + Date.now().toString(36);   // arranca inactivo: se activa desde la grilla cuando tiene preguntas
+      set({ examenes: c.examenes.concat([{ id: id, nombre: "Examen " + (c.examenes.length + 1), tipo: "multiple", notaMinima: cfgEx.notaMinima, intentos: 0, activo: false, preguntas: [] }]) });
+      setExAbierto(id);
       setTimeout(function () { if (examenRef.current) { var l = examenRef.current.querySelectorAll("[data-examen]"); if (l.length) l[l.length - 1].scrollIntoView({ behavior: "smooth", block: "start" }); } }, 50);
     };
+    var stXA = useState(null); var exAbierto = stXA[0], setExAbierto = stXA[1];
+    var stXB = useState(null); var exBorrando = stXB[0], setExBorrando = stXB[1];
+    var stXE = useState({}); var errEx = stXE[0], setErrEx = stXE[1];
+    // Grilla de exámenes (09/12/2026): nota mínima, intentos, activo y quitar. Si el material ya está
+    // guardado, el cambio se guarda en el momento (como la grilla de Material).
+    var cambiarExGrilla = function (k, patch) {
+      var exN = Object.assign({}, c.examenes[k], patch);
+      setErrEx(function (p) { var n = Object.assign({}, p); delete n[exN.id]; return n; });
+      if (patch.activo === true) { var m = errorExamen(exN, k); if (m) { setErrEx(function (p) { var n = Object.assign({}, p); n[exN.id] = "No se puede activar: " + m; return n; }); return; } }
+      var c2 = Object.assign({}, c, { examenes: c.examenes.map(function (x, n) { return n === k ? exN : x; }) });
+      setC(c2);
+      if (c.id) guardar(c2, true).catch(function (e) { setErrEx(function (p) { var n = Object.assign({}, p); n[exN.id] = (e && e.message) || String(e); return n; }); });
+    };
+    var quitarExGrilla = function (k) {
+      var ex = c.examenes[k], c2 = Object.assign({}, c, { examenes: c.examenes.filter(function (x, n) { return n !== k; }) });
+      setExBorrando(null); if (exAbierto === ex.id) setExAbierto(null);
+      setC(c2);
+      if (c.id) guardar(c2, true).catch(function () {});
+    };
 
+    // Qué le falta a un examen para poder activarse ("" = está completo).
+    var errorExamen = function (ex, k) {
+      var nom = "“" + (ex.nombre || ("Examen " + (k + 1))) + "”";
+      if (!ex.preguntas.length) return nom + " no tiene preguntas: crealas con IA y guardalas.";
+      for (var i = 0; i < ex.preguntas.length; i++) {
+        var p = ex.preguntas[i];
+        if (!String(p.preg || "").trim()) return nom + ": la pregunta " + (i + 1) + " está vacía (completala o quitala).";
+        if (ex.tipo === "multiple" && (p.opciones || []).some(function (o) { return !String(o).trim(); })) return nom + ": completá todas las opciones de la pregunta " + (i + 1) + " (o quitá las que sobran).";
+        if (ex.tipo !== "multiple" && !String(p.esperada || "").trim()) return nom + ", pregunta " + (i + 1) + ": escribí la respuesta esperada, la IA la necesita para corregir.";
+      }
+      return "";
+    };
     // Desde "💾 Guardar en el examen": guarda el material con ese examen actualizado y sigue en el editor.
     var guardarExamen = function (exNuevo) {
       var c2 = Object.assign({}, c, { examenes: c.examenes.map(function (x) { return x.id === exNuevo.id ? exNuevo : x; }) });
@@ -489,20 +506,17 @@
       if (c.categoria === "cartera" && !c.cliente) return fallar("Elegí el cliente en Categoría.");
       if (c.categoria === "cartera" && !c.carteraNombre && carterasDeCliente(props.catalogo, c.cliente).length > 1) return fallar("Elegí la cartera de " + c.cliente + ".");
       for (var k = 0; k < c.examenes.length; k++) {
-        var ex = c.examenes[k], nom = "“" + (ex.nombre || ("Examen " + (k + 1))) + "”";
+        var ex = c.examenes[k];
         if (!String(ex.nombre || "").trim()) return fallar("El examen " + (k + 1) + " no tiene nombre.");
-        if (!ex.preguntas.length) return fallar(nom + " no tiene preguntas: crealas con IA y guardalas, o quitá el examen.");
-        for (var i = 0; i < ex.preguntas.length; i++) {
-          var p = ex.preguntas[i];
-          if (!String(p.preg || "").trim()) return fallar(nom + ": la pregunta " + (i + 1) + " está vacía (completala o quitala).");
-          if (ex.tipo === "multiple" && (p.opciones || []).some(function (o) { return !String(o).trim(); })) return fallar(nom + ": completá todas las opciones de la pregunta " + (i + 1) + " (o quitá las que sobran).");
-          if (ex.tipo !== "multiple" && !String(p.esperada || "").trim()) return fallar(nom + ", pregunta " + (i + 1) + ": escribí la respuesta esperada, la IA la necesita para corregir.");
-        }
+        // Los inactivos se guardan como borrador (pueden no tener preguntas todavía).
+        var mEx = ex.activo !== false ? errorExamen(ex, k) : "";
+        if (mEx) return fallar(mEx + " (o desactivalo en la grilla para guardarlo como borrador)");
       }
       setGuardando(true); setErr("");
       var unica = carterasDeCliente(props.catalogo, c.cliente);
       var exs = c.examenes.map(limpiarExamen);
-      var aGuardar = Object.assign({}, c, { examenes: exs, evaluacion: exs[0] || null });   // evaluacion = el primero, para la app anterior
+      var exsAct = exs.filter(function (x) { return x.activo; });
+      var aGuardar = Object.assign({}, c, { examenes: exs, evaluacion: exsAct[0] || null });   // evaluacion = el primer activo, para la app anterior
       var pr = datos.guardar(conAudiencia(aGuardar.categoria === "cartera" && !aGuardar.carteraNombre && unica.length === 1 ? Object.assign({}, aGuardar, { carteraNombre: unica[0] }) : aGuardar));
       if (quedarse) return pr.then(function (d) {   // sigue en el editor; si era nuevo, ya tiene id
         setGuardando(false); setC(function (prev) { return Object.assign({}, prev, { id: d.id }); });
@@ -532,7 +546,7 @@
             <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
             <V2.Campo etiqueta="Exámenes">
               <V2.Boton tipo="link" chico onClick={function () { if (examenRef.current) examenRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
-                {c.examenes.length ? (c.examenes.length === 1 ? ("1 examen · " + V2.nombreTipoExamen(c.examenes[0].tipo)) : (c.examenes.length + " exámenes")) + " · editar ↓" : "Ninguno · agregar ↓"}</V2.Boton>
+                {c.examenes.length ? ((c.examenes.length === 1 ? ("1 examen · " + V2.nombreTipoExamen(c.examenes[0].tipo)) : (c.examenes.length + " exámenes")) + " · " + c.examenes.filter(function (x) { return x.activo !== false; }).length + " activo(s) · ver ↓") : "Ninguno · agregar ↓"}</V2.Boton>
             </V2.Campo>
             {c.id && !c.activo && <V2.Boton tipo="secundario" chico title="Este material está inactivo: los gestores no lo ven" onClick={function () { set({ activo: true }); }}>Inactivo · activar</V2.Boton>}
           </div>
@@ -575,13 +589,59 @@
       </V2.Tarjeta>
 
       <div ref={examenRef}><V2.Tarjeta titulo="Exámenes">
+        <style>{".v2k-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
+          + ".v2k-basurero:hover{color:#c0392b;background:#fbe9e7}.v2k-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
         <div className="v2-sub" style={{ marginBottom: 10 }}>
-          Un material puede no tener examen, tener uno o varios; cada uno con su tipo. Para completar el material el gestor tiene que aprobar todos.
+          Un material puede no tener examen, tener uno o varios; cada uno con su tipo. Los gestores ven y rinden solo los <b>activos</b>, con la nota mínima y los intentos de la grilla, y para completar el material tienen que aprobar todos los activos. Un examen nuevo arranca inactivo: creá las preguntas con IA, guardalas y activalo. Tocá un examen para ver y editar sus preguntas.
         </div>
+        {c.examenes.length > 0 && <div className="v2-tabla-caja" style={{ marginBottom: 12 }}>
+          <table className="v2-tabla v2-tarjetas">
+            <thead><tr><th>Examen</th><th style={{ width: 150 }}>{cfgEx.escala === "100" ? "Nota mínima (10-100)" : "Nota mínima (1-10)"}</th><th style={{ width: 200 }}>Intentos</th><th style={{ width: 190 }}>Estado</th><th style={{ width: 48 }}></th></tr></thead>
+            <tbody>
+              {c.examenes.map(function (ex, k) {
+                var activo = ex.activo !== false, abierto = exAbierto === ex.id, esc100 = cfgEx.escala === "100";
+                var est = Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 });
+                var parar = function (e) { e.stopPropagation(); };
+                return <React.Fragment key={ex.id}>
+                  <tr className={activo ? "" : "v2-fila-sin"} style={{ cursor: "pointer", background: abierto ? V2.C.pale : undefined }} tabIndex={0} title="Tocá para ver y editar las preguntas"
+                    onClick={function () { setExAbierto(abierto ? null : ex.id); }} onKeyDown={function (e) { if (e.key === "Enter") setExAbierto(abierto ? null : ex.id); }}>
+                    <td><div style={{ fontWeight: 700 }}>{abierto ? "▾ " : "▸ "}{ex.nombre || ("Examen " + (k + 1))}</div>
+                      <span className="v2-sub">{V2.nombreTipoExamen(ex.tipo)} · {ex.preguntas.length} pregunta(s){+ex.tiempoPregunta ? (" · ⏱ " + V2.textoTiempo(ex.tiempoPregunta)) : ""}</span></td>
+                    <td data-label="Nota mínima" onClick={parar}>
+                      <input key={ex.id + "-" + ex.notaMinima + "-" + cfgEx.escala} type="number" aria-label={"Nota mínima de " + ex.nombre} min={esc100 ? 10 : 1} max={esc100 ? 100 : 10} step={esc100 ? 5 : 0.5}
+                        defaultValue={esc100 ? Math.round((+ex.notaMinima || cfgEx.notaMinima) * 10) : (+ex.notaMinima || cfgEx.notaMinima)}
+                        onBlur={function (e) { var v = +e.target.value || 0; if (esc100) v = v / 10; v = Math.max(1, Math.min(10, v || cfgEx.notaMinima)); if (v !== +ex.notaMinima) cambiarExGrilla(k, { notaMinima: v }); }}
+                        onKeyDown={function (e) { if (e.key === "Enter") e.target.blur(); }} style={Object.assign({}, est, { width: 80 })} /></td>
+                    <td data-label="Intentos" onClick={parar}>
+                      <select aria-label={"Intentos de " + ex.nombre} value={+ex.intentos || 0} onChange={function (e) { cambiarExGrilla(k, { intentos: +e.target.value || 0 }); }} style={est}>
+                        <option value={0}>Config. general ({cfgEx.reintentos})</option>
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map(function (n) { return <option key={n} value={n}>{n === 1 ? "1 intento" : (n + " intentos")}</option>; })}
+                      </select></td>
+                    <td data-label="Estado" onClick={parar}><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                      <V2.Chip color={activo ? V2.C.green : V2.C.muted}>{activo ? "Activo" : "Inactivo"}</V2.Chip>
+                      <V2.Boton tipo={activo ? "secundario" : "primario"} chico onClick={function () { cambiarExGrilla(k, { activo: !activo }); }}>{activo ? "Desactivar" : "Activar"}</V2.Boton></span></td>
+                    <td style={{ textAlign: "right" }} onClick={parar}>
+                      <button type="button" className="v2k-basurero" title={"Quitar " + ex.nombre} aria-label={"Quitar " + ex.nombre} onClick={function () { setExBorrando(ex.id); }}>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                        </svg>
+                      </button></td>
+                  </tr>
+                  {exBorrando === ex.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
+                    <V2.Aviso tipo="alerta">¿Quitar “{ex.nombre || "este examen"}” y sus preguntas?{c.id ? " Se borra en el momento." : ""} Los intentos que ya rindieron quedan en el Seguimiento.{" "}
+                      <V2.Boton tipo="peligro" chico onClick={function () { quitarExGrilla(k); }}>Sí, quitar</V2.Boton>{" "}
+                      <V2.Boton tipo="secundario" chico onClick={function () { setExBorrando(null); }}>Cancelar</V2.Boton></V2.Aviso>
+                  </td></tr>}
+                  {errEx[ex.id] && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error" onCerrar={function () { setErrEx(function (p) { var n = Object.assign({}, p); delete n[ex.id]; return n; }); }}>{errEx[ex.id]}</V2.Aviso></td></tr>}
+                </React.Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>}
         {c.examenes.map(function (ex, k) {
+          if (exAbierto !== ex.id) return null;
           return <EditorExamen key={ex.id} examen={ex} indice={k} cfg={cfgEx} material={c} onGuardarExamen={guardarExamen}
-            onChange={function (nuevo) { setExamen(k, nuevo); }}
-            onQuitar={function () { set({ examenes: c.examenes.filter(function (x, n) { return n !== k; }) }); }} />;
+            onChange={function (nuevo) { setExamen(k, nuevo); }} onCerrar={function () { setExAbierto(null); }} />;
         })}
         <V2.Boton tipo="secundario" chico onClick={agregarExamen}>+ Agregar examen</V2.Boton>
       </V2.Tarjeta></div>
@@ -751,8 +811,8 @@
         pct: totM ? Math.round(vistM / totM * 100) : (est.length && completos === est.length ? 100 : 0),
         seg: est.reduce(function (a, e) { return a + e.segundos; }, 0),
         sospechoso: est.some(function (e) { return e.sospechoso; }),
-        examTotal: mis.filter(function (c) { return V2.examenesDe(c).length; }).length,
-        examOk: mis.filter(function (c, i) { return V2.examenesDe(c).length && est[i].examOk; }).length,
+        examTotal: mis.filter(function (c) { return V2.examenesActivos(c).length; }).length,
+        examOk: mis.filter(function (c, i) { return V2.examenesActivos(c).length && est[i].examOk; }).length,
         estado: est.length && completos === est.length ? "completo" : "pendiente"
       };
     });

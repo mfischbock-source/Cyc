@@ -547,6 +547,9 @@ V2.examenesDe = function (c) {
     return Object.assign({}, e, { id: e.id || ("ex" + (i + 1)), nombre: e.nombre || (arr.length > 1 ? ("Examen " + (i + 1)) : "Examen"), tipo: V2.tipoExamen(e), preguntas: e.preguntas || [] });
   });
 };
+// Exámenes activos (09/12/2026): los que ven y rinden los gestores y los que cuentan para completar el
+// material. `activo: false` = borrador o pausado; sin el campo (docs viejos) = activo.
+V2.examenesActivos = function (c) { return V2.examenesDe(c).filter(function (e) { return e.activo !== false; }); };
 // Tiempo para responder cada pregunta (examen.tiempoPregunta, en segundos; 0 = sin límite).
 V2.TIEMPOS_PREGUNTA = [0, 15, 30, 45, 60, 90, 120, 180, 300];
 V2.textoTiempo = function (seg) {

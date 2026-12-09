@@ -86,7 +86,7 @@
   // Todos los exámenes de una lista de materiales: [{curso, ex, i}]
   function paresExamen(cursos) {
     var out = [];
-    (cursos || []).forEach(function (c) { V2.examenesDe(c).forEach(function (ex, i) { out.push({ curso: c, ex: ex, i: i }); }); });
+    (cursos || []).forEach(function (c) { V2.examenesActivos(c).forEach(function (ex, i) { out.push({ curso: c, ex: ex, i: i }); }); });
     return out;
   }
 
@@ -475,7 +475,7 @@
 
     if (cur) {
       var mats = K().materialesDe(cur), pr = K().progresoCurso(cur, prog), pm = progresoCursoDe(prog, cur).materiales || {};
-      var exs = V2.examenesDe(cur);
+      var exs = V2.examenesActivos(cur);
       return <div style={{ maxWidth: 900 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
           <V2.Boton tipo="secundario" chico onClick={function () { setAbierto(null); }}>← Material</V2.Boton>
@@ -533,7 +533,7 @@
         <thead><tr><th>Material</th><th>Tipo</th><th>Categoría</th><th>Avance</th><th>Exámenes</th></tr></thead>
         <tbody>
           {lista.map(function (c) {
-            var pr = K().progresoCurso(c, prog), exs = V2.examenesDe(c);
+            var pr = K().progresoCurso(c, prog), exs = V2.examenesActivos(c);
             var abrir = function () { setAbierto(c.id); };
             var txtEx;
             if (!exs.length) txtEx = <span className="v2-sub" style={{ display: "inline" }}>No tiene</span>;
@@ -622,7 +622,7 @@
           var ee = estadoExamen(x.curso, x.ex, x.i, prog, cfg);
           return <div key={x.curso.id + "/" + x.ex.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", border: "1px solid " + V2.C.border, borderRadius: 10, marginBottom: 8, flexWrap: "wrap" }}>
             <span style={{ flex: 1, minWidth: 220 }}>
-              <b>{x.curso.nombre}</b>{(V2.examenesDe(x.curso).length > 1 || x.ex.nombre !== "Examen") && <span> · {x.ex.nombre}</span>}
+              <b>{x.curso.nombre}</b>{(V2.examenesActivos(x.curso).length > 1 || x.ex.nombre !== "Examen") && <span> · {x.ex.nombre}</span>}
               <span className="v2-sub" style={{ display: "block" }}>{V2.nombreTipoExamen(x.ex.tipo)} · {x.ex.preguntas.length} pregunta(s){+x.ex.tiempoPregunta ? (" · ⏱ " + V2.textoTiempo(x.ex.tiempoPregunta) + " por pregunta") : ""} · {ee.texto}</span>
             </span>
             {ee.rendible ? <V2.Boton chico onClick={function () { setEligiendo(false); setRindiendo({ curso: x.curso, ex: x.ex, i: x.i, intento: ee.usados + 1 }); }}>Rendir</V2.Boton> : <ChipEstado estado={ee} />}
