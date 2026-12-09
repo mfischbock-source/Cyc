@@ -11,10 +11,11 @@
  *   dificultad: "facil" | "media" | "dificil",
  *   cantidad: 1-20,
  *   material: {nombre, descripcion, archivos: ["título", …]},
- *   pdfs: ["cap2/<cartera>/<archivo>.pdf", …]   (opcional: paths de upload.php; la IA los lee)
+ *   documentos: [{path: "cap2/<cartera>/<archivo>.pdf", titulo}, …]   (paths de upload.php; la IA los lee:
+ *                PDF tal cual; Word, PowerPoint y Excel (.docx/.pptx/.xlsx) como texto extraído acá)
  *   existentes: ["pregunta ya cargada", …]        (para no repetirlas)
  * }
- * Devuelve {ok, preguntas: [{preg, opciones, correcta} | {preg, esperada}], modelo, pdfsLeidos}.
+ * Devuelve {ok, preguntas: [{preg, opciones, correcta} | {preg, esperada}], modelo, leidos, noLeidos}.
  * No guarda nada: el navegador muestra las preguntas y el supervisor decide cuáles sumar.
  *
  * Pide sesión de supervisor (cyc_requerir('super')). Clave ANTHROPIC_API_KEY de config.php.
@@ -62,26 +63,69 @@ $archivos   = [];
 foreach ((array) ($mat['archivos'] ?? []) as $a) { $t = ge_texto($a, 200); if ($t !== '') $archivos[] = $t; if (count($archivos) >= 30) break; }
 $existentes = [];
 foreach ((array) ($in['existentes'] ?? []) as $p) { $t = ge_texto($p, 400); if ($t !== '') $existentes[] = $t; if (count($existentes) >= 60) break; }
-if ($pedido === '' && $matNombre === '') ge_fallar(400, 'Escribí qué preguntas querés (tema, enfoque).');
 
 if (!defined('ANTHROPIC_API_KEY') || ANTHROPIC_API_KEY === '') ge_fallar(503, 'No está configurada la clave de Anthropic.');
 
-// ── PDFs del material (subidos con upload.php): la IA los lee para basar las preguntas ──
+// ── Documentos del material (subidos con upload.php): la IA arma las preguntas con su contenido ──
+// PDF: va tal cual (Claude lo lee, texto e imágenes). Word/PowerPoint/Excel nuevos: se extrae el texto
+// acá con ZipArchive (la extensión zip ya la pide la v2). .doc/.ppt/.xls viejos no se pueden leer.
+function ge_texto_office(string $full, string $ext): string {
+    if (!class_exists('ZipArchive')) return '';
+    $z = new ZipArchive();
+    if ($z->open($full) !== true) return '';
+    $partes = [];
+    $limpiar = function (string $xml, string $finParrafo): string {
+        $xml = str_replace($finParrafo, "\n", $xml);
+        return trim(preg_replace("/[ \t]+/", ' ', html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8')));
+    };
+    if ($ext === 'docx') {
+        $x = $z->getFromName('word/document.xml');
+        if ($x !== false) $partes[] = $limpiar($x, '</w:p>');
+    } elseif ($ext === 'pptx') {
+        $slides = [];
+        for ($i = 0; $i < $z->numFiles; $i++) {
+            $n = $z->getNameIndex($i);
+            if (preg_match('#^ppt/slides/slide(\d+)\.xml$#', $n, $m)) $slides[(int) $m[1]] = $n;
+        }
+        ksort($slides);
+        foreach ($slides as $num => $n) { $x = $z->getFromName($n); if ($x !== false) $partes[] = "[Diapositiva $num]\n" . $limpiar($x, '</a:p>'); }
+    } elseif ($ext === 'xlsx') {
+        $x = $z->getFromName('xl/sharedStrings.xml');
+        if ($x !== false) $partes[] = $limpiar($x, '</si>');
+    }
+    $z->close();
+    return mb_substr(trim(implode("\n\n", $partes)), 0, 120000);
+}
 $BASE = defined('CONTENIDO_UPLOAD_DIR') ? CONTENIDO_UPLOAD_DIR : (__DIR__ . '/uploads/capacitaciones');
 $baseReal = realpath($BASE);
-$docs = []; $leidos = []; $bytes = 0;
-foreach ((array) ($in['pdfs'] ?? []) as $rel) {
-    if (count($docs) >= 3) break;
-    $rel = ltrim(str_replace('\\', '/', is_string($rel) ? $rel : ''), '/');
-    if ($rel === '' || strpos($rel, '..') !== false || strtolower(pathinfo($rel, PATHINFO_EXTENSION)) !== 'pdf') continue;
+$listaDocs = is_array($in['documentos'] ?? null) ? $in['documentos'] : array_map(function ($p) { return ['path' => $p]; }, (array) ($in['pdfs'] ?? []));
+$docs = []; $leidos = []; $noLeidos = []; $bytesPdf = 0; $charsTxt = 0;
+foreach ($listaDocs as $d) {
+    if (count($docs) >= 20) break;
+    $rel = ltrim(str_replace('\\', '/', is_string($d['path'] ?? null) ? $d['path'] : ''), '/');
+    $titulo = ge_texto($d['titulo'] ?? '', 200) ?: basename($rel);
+    $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION));
+    if ($rel === '' || strpos($rel, '..') !== false) continue;
     $full = $baseReal ? realpath($baseReal . '/' . $rel) : false;
-    if (!$full || strpos($full, $baseReal . DIRECTORY_SEPARATOR) !== 0 || !is_file($full)) continue;
-    $tam = filesize($full);
-    if ($tam <= 0 || $bytes + $tam > 20 * 1024 * 1024) continue;   // tope total para no pasarse del límite de la API
-    $bytes += $tam;
-    $docs[] = ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode((string) file_get_contents($full))]];
-    $leidos[] = basename($rel);
+    if (!$full || strpos($full, $baseReal . DIRECTORY_SEPARATOR) !== 0 || !is_file($full)) { $noLeidos[] = $titulo . ' (no está en el servidor)'; continue; }
+    if ($ext === 'pdf') {
+        $tam = filesize($full);
+        if ($tam <= 0 || $bytesPdf + $tam > 24 * 1024 * 1024) { $noLeidos[] = $titulo . ' (supera el tamaño total que puede leer la IA)'; continue; }
+        $bytesPdf += $tam;
+        $docs[] = ['type' => 'document', 'title' => $titulo, 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode((string) file_get_contents($full))]];
+        $leidos[] = $titulo;
+    } elseif (in_array($ext, ['docx', 'pptx', 'xlsx'], true)) {
+        $txt = ge_texto_office($full, $ext);
+        if ($txt === '') { $noLeidos[] = $titulo . ' (no se pudo sacar el texto)'; continue; }
+        if ($charsTxt + mb_strlen($txt) > 300000) { $noLeidos[] = $titulo . ' (demasiado texto en total)'; continue; }
+        $charsTxt += mb_strlen($txt);
+        $docs[] = ['type' => 'document', 'title' => $titulo, 'source' => ['type' => 'text', 'media_type' => 'text/plain', 'data' => $txt]];
+        $leidos[] = $titulo;
+    } else {
+        $noLeidos[] = $titulo . ' (formato ' . ($ext ?: '?') . ': la IA lee PDF, Word, PowerPoint y Excel nuevos)';
+    }
 }
+if (!count($docs)) ge_fallar(400, 'La IA arma el examen con el material: subí al menos un documento (PDF, Word, PowerPoint o Excel).' . (count($noLeidos) ? ' No se pudo leer: ' . implode('; ', $noLeidos) . '.' : ''));
 
 // ── Pedido a Claude ─────────────────────────────────────────────────────────
 $DIF = ['facil' => 'fácil (conceptos básicos, respuestas directas)', 'media' => 'media (aplicar lo aprendido a situaciones comunes)', 'dificil' => 'difícil (casos complejos, matices, objeciones del deudor)'];
@@ -116,9 +160,8 @@ $schema = [
 ];
 $sistema = "Sos un capacitador de DASA, un call center de cobranzas de Argentina. Armás exámenes para gestores de cobranza "
     . "a partir del material de capacitación. Escribí en español rioplatense, claro y concreto. "
-    . "Las preguntas tienen que poder responderse con el material (si hay PDF, basate en su contenido; si no, en buenas prácticas de cobranza telefónica "
-    . "en Argentina: trato respetuoso, validación de identidad, información clara de la deuda, propuestas de pago, sin amenazas). "
-    . "No inventes datos puntuales (montos, nombres de productos, políticas) que no estén en el material.";
+    . "Las preguntas salen SIEMPRE del contenido de los documentos del material que se adjuntan: cada una tiene que poder responderse con lo que dicen. "
+    . "Repartí las preguntas entre los distintos documentos y temas. No inventes datos (montos, productos, políticas) que no estén en el material.";
 $texto = "Material: " . ($matNombre !== '' ? $matNombre : '(sin nombre)') . "\n"
     . ($matDesc !== '' ? "Descripción: $matDesc\n" : '')
     . (count($archivos) ? "Archivos del material: " . implode(' · ', $archivos) . "\n" : '')
@@ -172,4 +215,4 @@ foreach ($j['preguntas'] as $p) {
 }
 if (!count($preguntas)) ge_fallar(502, 'La IA no devolvió preguntas válidas. Probá de nuevo o cambiá el pedido.');
 
-echo json_encode(['ok' => true, 'preguntas' => $preguntas, 'modelo' => $payload['model'], 'pdfsLeidos' => $leidos], JSON_UNESCAPED_UNICODE);
+echo json_encode(['ok' => true, 'preguntas' => $preguntas, 'modelo' => $payload['model'], 'leidos' => $leidos, 'noLeidos' => $noLeidos], JSON_UNESCAPED_UNICODE);

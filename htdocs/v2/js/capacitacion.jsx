@@ -217,47 +217,58 @@
     out.intentos = Math.max(0, Math.min(20, Math.round(+ex.intentos || 0)));   // 0 = los de la configuración general
     return out;
   }
-  // ✨ Crear preguntas con IA (09/12/2026): pedido corto + dificultad + cantidad → generar_examen.php
-  // arma preguntas del tipo del examen (leyendo los PDF del material, si hay). Se revisan y se suman
-  // a las que ya tiene el examen (hechas a mano o con IA antes). Nada se guarda hasta "Guardar".
+  // ✨ Crear preguntas con IA (09/12/2026): los exámenes se arman SIEMPRE con los documentos del material
+  // (PDF, Word, PowerPoint, Excel; uno o varios) → generar_examen.php. Pedido corto opcional + dificultad
+  // + cantidad. Las preguntas se tildan y "Guardar en el examen" las suma a las que ya tenía y guarda
+  // el material en el momento.
   var URL_GENERAR = "../generar_examen.php";
   var DIFICULTADES = [{ v: "facil", t: "Fácil" }, { v: "media", t: "Media" }, { v: "dificil", t: "Difícil" }];
-  function GeneradorPreguntasIA(props) { // {examen, material, onSumar(preguntas)}
+  var EXT_IA = ["pdf", "docx", "pptx", "xlsx"];
+  function documentosIA(mat) {
+    return ((mat && mat.materiales) || []).filter(function (m) {
+      if (!m.path || m.link) return false;
+      var ult = String(m.path).split("/").pop();
+      return ult.indexOf(".") >= 0 ? EXT_IA.indexOf(ult.split(".").pop().toLowerCase()) >= 0 : (m.tipo === "pdf" || m.tipo === "doc");   // sin extensión en el path: por el tipo
+    });
+  }
+  function GeneradorPreguntasIA(props) { // {examen, material, onGuardar(preguntas) → Promise}
     var ex = props.examen, mat = props.material || {};
-    var stA = useState(false); var abierto = stA[0], setAbierto = stA[1];
     var stP = useState(""); var pedido = stP[0], setPedido = stP[1];
     var stD = useState("media"); var dif = stD[0], setDif = stD[1];
     var stN = useState(5); var cant = stN[0], setCant = stN[1];
-    var stU = useState(true); var usarPdf = stU[0], setUsarPdf = stU[1];
-    var stG = useState(null); var gen = stG[0], setGen = stG[1];   // null | {cargando} | {error} | {preguntas, elegidas, pdfs, tipo}
-    var pdfs = (mat.materiales || []).filter(function (m) { return m.tipo === "pdf" && m.path && !m.link; });
+    var stG = useState(null); var gen = stG[0], setGen = stG[1];   // null | {cargando} | {error} | {preguntas, elegidas, leidos, noLeidos, tipo, guardando, guardado}
+    var docs = documentosIA(mat);
+    var otros = ((mat.materiales) || []).filter(function (m) { return docs.indexOf(m) < 0 && !m.link; }).length;
     var nombreTipo = (V2.TIPOS_EXAMEN.filter(function (t) { return t.id === ex.tipo; })[0] || {}).nombre || ex.tipo;
     var generar = function () {
       setGen({ cargando: true });
       V2.api(URL_GENERAR, {
         tipo: ex.tipo, pedido: pedido.trim(), dificultad: dif, cantidad: cant,
         material: { nombre: mat.nombre || "", descripcion: mat.descripcion || "", archivos: (mat.materiales || []).map(function (m) { return m.titulo || ""; }) },
-        pdfs: usarPdf ? pdfs.map(function (m) { return m.path; }) : [],
+        documentos: docs.map(function (m) { return { path: m.path, titulo: m.titulo || "" }; }),
         existentes: ex.preguntas.map(function (p) { return p.preg; }).filter(function (t) { return String(t || "").trim(); })
-      }, 180000).then(function (r) {
-        setGen({ preguntas: r.preguntas || [], elegidas: (r.preguntas || []).map(function () { return true; }), pdfs: r.pdfsLeidos || [], tipo: ex.tipo });
+      }, 240000).then(function (r) {
+        setGen({ preguntas: r.preguntas || [], elegidas: (r.preguntas || []).map(function () { return true; }), leidos: r.leidos || [], noLeidos: r.noLeidos || [], tipo: ex.tipo });
       }).catch(function (e) { setGen({ error: (e && e.message) || String(e) }); });
     };
-    if (!abierto) return <div style={{ marginBottom: 12 }}>
-      <V2.Boton tipo="secundario" chico onClick={function () { setAbierto(true); }}>✨ Crear preguntas con IA</V2.Boton>
-      <span className="v2-sub" style={{ display: "inline", marginLeft: 8 }}>Pedile a la IA preguntas {nombreTipo.toLowerCase()} y sumalas a las de este examen.</span>
-    </div>;
+    var guardar = function () {
+      var elegidas = gen.preguntas.filter(function (p, i) { return gen.elegidas[i]; });
+      setGen(Object.assign({}, gen, { guardando: true, errorGuardar: "" }));
+      Promise.resolve(props.onGuardar(elegidas)).then(function () {
+        setGen({ guardado: elegidas.length });
+      }, function (e) { setGen(Object.assign({}, gen, { guardando: false, errorGuardar: (e && e.message) || String(e) })); });
+    };
     var estArea = Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" });
     var listas = gen && gen.preguntas && gen.tipo === ex.tipo;
     var nElegidas = listas ? gen.elegidas.filter(Boolean).length : 0;
     return <div style={{ border: "1.5px dashed " + V2.C.green, borderRadius: 12, padding: 12, marginBottom: 12, background: V2.C.white }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-        <b style={{ fontSize: 13.5 }}>✨ Crear preguntas con IA · {nombreTipo}</b>
-        <span style={{ marginLeft: "auto" }}><V2.Boton tipo="link" chico onClick={function () { setAbierto(false); setGen(null); }}>Cerrar</V2.Boton></span>
-      </div>
-      <V2.Campo etiqueta="Qué querés que pregunte (corto)">
+      <b style={{ fontSize: 13.5, display: "block", marginBottom: 4 }}>✨ Crear preguntas con IA · {nombreTipo}</b>
+      {docs.length > 0
+        ? <div className="v2-sub" style={{ marginBottom: 8 }}>Se arman con {docs.length === 1 ? "el documento" : ("los " + docs.length + " documentos")} del material: {docs.map(function (m) { return m.titulo; }).join(" · ")}.{otros ? (" Audios, videos e imágenes no se usan.") : ""}</div>
+        : <V2.Aviso tipo="alerta">Para crear el examen, primero subí el material arriba (uno o varios documentos: PDF, Word, PowerPoint o Excel). La IA arma las preguntas con lo que dicen.</V2.Aviso>}
+      <V2.Campo etiqueta="Indicación para la IA (opcional, corta)">
         <textarea value={pedido} onChange={function (e) { setPedido(e.target.value); }} rows={2} style={estArea}
-          placeholder="Ej.: preguntas sobre validación de identidad y cómo responder cuando el deudor dice que no puede pagar" />
+          placeholder="Ej.: enfocate en validación de identidad y en cómo responder cuando el deudor dice que no puede pagar" />
       </V2.Campo>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
         <V2.Campo etiqueta="Dificultad">
@@ -270,17 +281,16 @@
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map(function (n) { return <option key={n} value={n}>{n}</option>; })}
           </select>
         </V2.Campo>
-        {pdfs.length > 0 && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, paddingBottom: 8 }}>
-          <input type="checkbox" checked={usarPdf} onChange={function (e) { setUsarPdf(e.target.checked); }} style={{ accentColor: V2.C.green }} />
-          Basarse en {pdfs.length === 1 ? "el PDF" : ("los " + Math.min(3, pdfs.length) + " PDF")} del material
-        </label>}
-        <V2.Boton onClick={generar} disabled={!!(gen && gen.cargando) || (!pedido.trim() && !mat.nombre)}>{gen && gen.cargando ? "Creando…" : (listas ? "Crear otras" : "Crear preguntas")}</V2.Boton>
+        <V2.Boton onClick={generar} disabled={!docs.length || !!(gen && (gen.cargando || gen.guardando))}>{gen && gen.cargando ? "Creando…" : (listas ? "Crear otras" : "Crear preguntas")}</V2.Boton>
+        {listas && <V2.Boton disabled={!nElegidas || gen.guardando} onClick={guardar}>{gen.guardando ? "Guardando…" : ("💾 Guardar " + nElegidas + " en el examen")}</V2.Boton>}
+        {listas && <V2.Boton tipo="secundario" disabled={gen.guardando} onClick={function () { setGen(null); }}>Descartar</V2.Boton>}
       </div>
-      {!pdfs.length && <div className="v2-sub" style={{ marginTop: 6 }}>Este material no tiene PDF subidos: la IA se basa en el nombre, la descripción y tu pedido.</div>}
-      {gen && gen.cargando && <div className="v2-sub" style={{ marginTop: 10 }}>⏳ La IA está armando las preguntas{usarPdf && pdfs.length ? " (leyendo el material)" : ""}…</div>}
+      {gen && gen.cargando && <div className="v2-sub" style={{ marginTop: 10 }}>⏳ La IA está leyendo el material y armando las preguntas…</div>}
       {gen && gen.error && <div style={{ marginTop: 10 }}><V2.Aviso tipo="error">{gen.error}</V2.Aviso></div>}
+      {gen && gen.errorGuardar && <div style={{ marginTop: 10 }}><V2.Aviso tipo="error">No se guardó: {gen.errorGuardar}</V2.Aviso></div>}
+      {gen && gen.guardado && <div style={{ marginTop: 10 }}><V2.Aviso tipo="ok">✓ Se guardaron {gen.guardado} pregunta{gen.guardado === 1 ? "" : "s"} en el examen. Podés crear más: se suman a estas.</V2.Aviso></div>}
       {listas && <div style={{ marginTop: 12 }}>
-        <div className="v2-sub" style={{ marginBottom: 6 }}>Tildá las que querés sumar. Después las podés editar como cualquier otra.{gen.pdfs.length ? (" Leyó: " + gen.pdfs.join(", ") + ".") : ""}</div>
+        <div className="v2-sub" style={{ marginBottom: 6 }}>Tildá las que querés guardar.{gen.leidos.length ? (" Leyó: " + gen.leidos.join(", ") + ".") : ""}{gen.noLeidos.length ? (" No pudo leer: " + gen.noLeidos.join("; ") + ".") : ""}</div>
         {gen.preguntas.map(function (p, i) {
           return <label key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "8px 10px", border: "1px solid " + V2.C.border, borderRadius: 8, marginBottom: 6, background: gen.elegidas[i] ? V2.C.green + "0d" : V2.C.bg, cursor: "pointer" }}>
             <input type="checkbox" checked={gen.elegidas[i]} onChange={function (e) { var el = gen.elegidas.slice(); el[i] = e.target.checked; setGen(Object.assign({}, gen, { elegidas: el })); }} style={{ accentColor: V2.C.green, marginTop: 3 }} />
@@ -290,14 +300,6 @@
             </span>
           </label>;
         })}
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-          <V2.Boton disabled={!nElegidas} onClick={function () {
-            props.onSumar(gen.preguntas.filter(function (p, i) { return gen.elegidas[i]; }));
-            setGen(null); setAbierto(false);
-          }}>Sumar {nElegidas} pregunta{nElegidas === 1 ? "" : "s"} al examen</V2.Boton>
-          <V2.Boton tipo="secundario" onClick={function () { setGen(null); }}>Descartar</V2.Boton>
-        </div>
-        <div className="v2-sub" style={{ marginTop: 6 }}>Se guardan con el botón Guardar del material, junto con las demás.</div>
       </div>}
       {gen && gen.preguntas && gen.tipo !== ex.tipo && <div className="v2-sub" style={{ marginTop: 10 }}>Cambiaste el tipo de examen: creá las preguntas de nuevo.</div>}
     </div>;
@@ -369,16 +371,19 @@
         </div>
       </div>
       <GeneradorPreguntasIA examen={ex} material={props.material}
-        onSumar={function (nuevas) {
-          // Las preguntas vacías (la que trae un examen nuevo) se reemplazan; las cargadas se conservan.
+        onGuardar={function (nuevas) {
+          // Se suman a las que ya tenía (las vacías se descartan) y se guarda el material en el momento.
           var cargadas = ex.preguntas.filter(function (p) { return String(p.preg || "").trim(); });
-          setEv({ preguntas: cargadas.concat(nuevas) });
+          var nuevo = Object.assign({}, ex, { preguntas: cargadas.concat(nuevas) });
+          props.onChange(nuevo);
+          return props.onGuardarExamen(nuevo);
         }} />
+      {ex.preguntas.length > 0 && <div style={{ fontSize: 12, fontWeight: 600, color: V2.C.muted, margin: "4px 0 6px" }}>Preguntas del examen ({ex.preguntas.length}) · se pueden corregir o quitar</div>}
       {ex.preguntas.map(function (p, i) {
         return <div key={i} style={{ border: "1px solid " + V2.C.border, borderRadius: 10, padding: 12, marginBottom: 10, background: V2.C.white }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
             <input value={p.preg} onChange={function (e) { setPreg(i, { preg: e.target.value }); }} placeholder={"Pregunta " + (i + 1)} style={Object.assign({}, V2.estiloInput, { flex: 1, fontSize: 14, fontWeight: 600 })} />
-            {ex.preguntas.length > 1 && <V2.Boton tipo="peligro" chico title="Quitar esta pregunta" onClick={function () { setEv({ preguntas: ex.preguntas.filter(function (x, k) { return k !== i; }) }); }}>✕</V2.Boton>}
+            {<V2.Boton tipo="peligro" chico title="Quitar esta pregunta" onClick={function () { setEv({ preguntas: ex.preguntas.filter(function (x, k) { return k !== i; }) }); }}>✕</V2.Boton>}
           </div>
           {tipoEx === "multiple" && (p.opciones || []).map(function (o, k) {
             return <label key={k} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 5 }}>
@@ -401,7 +406,6 @@
           </div>}
         </div>;
       })}
-      <V2.Boton tipo="secundario" chico onClick={function () { setEv({ preguntas: ex.preguntas.concat([preguntaVacia(tipoEx)]) }); }}>+ Pregunta</V2.Boton>
       {tipoEx !== "multiple" && <div style={{ marginTop: 12 }}>
         <V2.Campo etiqueta="Indicación extra para la IA en este examen (opcional, se suma al prompt general)">
           <textarea value={ex.promptExtra || ""} onChange={function (e) { setEv({ promptExtra: e.target.value }); }} rows={2}
@@ -466,31 +470,41 @@
     var cfgEx = V2.useConfigExamen();
     var setExamen = function (k, ex) { set({ examenes: c.examenes.map(function (x, n) { return n === k ? ex : x; }) }); };
     var agregarExamen = function () {
-      set({ examenes: c.examenes.concat([{ id: "ex" + Date.now().toString(36), nombre: "Examen " + (c.examenes.length + 1), tipo: "multiple", notaMinima: cfgEx.notaMinima, preguntas: [preguntaVacia("multiple")] }]) });
+      set({ examenes: c.examenes.concat([{ id: "ex" + Date.now().toString(36), nombre: "Examen " + (c.examenes.length + 1), tipo: "multiple", notaMinima: cfgEx.notaMinima, preguntas: [] }]) });
       setTimeout(function () { if (examenRef.current) { var l = examenRef.current.querySelectorAll("[data-examen]"); if (l.length) l[l.length - 1].scrollIntoView({ behavior: "smooth", block: "start" }); } }, 50);
     };
 
-    var guardar = function () {
-      if (!c.nombre.trim()) { setErr("Poné un nombre al material."); return; }
-      if (c.categoria === "cartera" && !c.cliente) { setErr("Elegí el cliente en Categoría."); return; }
-      if (c.categoria === "cartera" && !c.carteraNombre && carterasDeCliente(props.catalogo, c.cliente).length > 1) { setErr("Elegí la cartera de " + c.cliente + "."); return; }
+    // Desde "💾 Guardar en el examen": guarda el material con ese examen actualizado y sigue en el editor.
+    var guardarExamen = function (exNuevo) {
+      var c2 = Object.assign({}, c, { examenes: c.examenes.map(function (x) { return x.id === exNuevo.id ? exNuevo : x; }) });
+      return guardar(c2, true);
+    };
+    var guardar = function (cOver, quedarse) {
+      var c = (cOver && cOver.examenes) ? cOver : st[0];
+      var fallar = function (m) { setErr(m); if (quedarse) return Promise.reject(new Error(m)); };
+      if (!c.nombre.trim()) return fallar("Poné un nombre al material.");
+      if (c.categoria === "cartera" && !c.cliente) return fallar("Elegí el cliente en Categoría.");
+      if (c.categoria === "cartera" && !c.carteraNombre && carterasDeCliente(props.catalogo, c.cliente).length > 1) return fallar("Elegí la cartera de " + c.cliente + ".");
       for (var k = 0; k < c.examenes.length; k++) {
         var ex = c.examenes[k], nom = "“" + (ex.nombre || ("Examen " + (k + 1))) + "”";
-        if (!String(ex.nombre || "").trim()) { setErr("El examen " + (k + 1) + " no tiene nombre."); return; }
-        if (!ex.preguntas.length) { setErr(nom + " no tiene preguntas (agregá una o quitá el examen)."); return; }
+        if (!String(ex.nombre || "").trim()) return fallar("El examen " + (k + 1) + " no tiene nombre.");
+        if (!ex.preguntas.length) return fallar(nom + " no tiene preguntas: crealas con IA y guardalas, o quitá el examen.");
         for (var i = 0; i < ex.preguntas.length; i++) {
           var p = ex.preguntas[i];
-          if (!String(p.preg || "").trim()) { setErr(nom + ": la pregunta " + (i + 1) + " está vacía (completala o quitala)."); return; }
-          if (ex.tipo === "multiple" && (p.opciones || []).some(function (o) { return !String(o).trim(); })) { setErr(nom + ": completá todas las opciones de la pregunta " + (i + 1) + " (o quitá las que sobran)."); return; }
-          if (ex.tipo !== "multiple" && !String(p.esperada || "").trim()) { setErr(nom + ", pregunta " + (i + 1) + ": escribí la respuesta esperada, la IA la necesita para corregir."); return; }
+          if (!String(p.preg || "").trim()) return fallar(nom + ": la pregunta " + (i + 1) + " está vacía (completala o quitala).");
+          if (ex.tipo === "multiple" && (p.opciones || []).some(function (o) { return !String(o).trim(); })) return fallar(nom + ": completá todas las opciones de la pregunta " + (i + 1) + " (o quitá las que sobran).");
+          if (ex.tipo !== "multiple" && !String(p.esperada || "").trim()) return fallar(nom + ", pregunta " + (i + 1) + ": escribí la respuesta esperada, la IA la necesita para corregir.");
         }
       }
       setGuardando(true); setErr("");
       var unica = carterasDeCliente(props.catalogo, c.cliente);
       var exs = c.examenes.map(limpiarExamen);
       var aGuardar = Object.assign({}, c, { examenes: exs, evaluacion: exs[0] || null });   // evaluacion = el primero, para la app anterior
-      datos.guardar(conAudiencia(aGuardar.categoria === "cartera" && !aGuardar.carteraNombre && unica.length === 1 ? Object.assign({}, aGuardar, { carteraNombre: unica[0] }) : aGuardar))
-        .then(props.onGuardado).catch(function (e) { setErr("No se pudo guardar: " + errorTexto(e)); setGuardando(false); });
+      var pr = datos.guardar(conAudiencia(aGuardar.categoria === "cartera" && !aGuardar.carteraNombre && unica.length === 1 ? Object.assign({}, aGuardar, { carteraNombre: unica[0] }) : aGuardar));
+      if (quedarse) return pr.then(function (d) {   // sigue en el editor; si era nuevo, ya tiene id
+        setGuardando(false); setC(function (prev) { return Object.assign({}, prev, { id: d.id }); });
+      }, function (e) { setGuardando(false); var m = "No se pudo guardar: " + errorTexto(e); setErr(m); throw new Error(m); });
+      pr.then(props.onGuardado).catch(function (e) { setErr("No se pudo guardar: " + errorTexto(e)); setGuardando(false); });
     };
 
     var gestoresF = props.gestores.filter(function (g) { return !qG || norm((g.name || g.user) + " " + (g.legajo || "")).indexOf(norm(qG)) >= 0; });
@@ -562,7 +576,7 @@
           Un material puede no tener examen, tener uno o varios; cada uno con su tipo. Para completar el material el gestor tiene que aprobar todos.
         </div>
         {c.examenes.map(function (ex, k) {
-          return <EditorExamen key={ex.id} examen={ex} indice={k} cfg={cfgEx} material={c}
+          return <EditorExamen key={ex.id} examen={ex} indice={k} cfg={cfgEx} material={c} onGuardarExamen={guardarExamen}
             onChange={function (nuevo) { setExamen(k, nuevo); }}
             onQuitar={function () { set({ examenes: c.examenes.filter(function (x, n) { return n !== k; }) }); }} />;
         })}
