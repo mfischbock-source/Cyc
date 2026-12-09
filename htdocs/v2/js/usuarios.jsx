@@ -14,6 +14,18 @@
     return V2.fmtFecha(String(iso).slice(0, 10)) + " " + String(iso).slice(11, 16);
   }
 
+  // Basurero de la fila (09/12/2026): pide confirmación en la misma grilla.
+  function Basurero(props) { // {titulo, onClick}
+    return <button type="button" className="v2u-basurero" title={props.titulo} aria-label={props.titulo}
+      onClick={function (e) { e.stopPropagation(); props.onClick(); }}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+      </svg>
+    </button>;
+  }
+  var ESTILO_BASURERO = ".v2u-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
+    + ".v2u-basurero:hover{color:#c0392b;background:#fbe9e7}.v2u-basurero:focus-visible{outline:2px solid #c0392b}";
+
   // ── Habilitar mails (solo propietario) ───────────────────────────────────────────────────
   function HabilitarMails(props) { // {usuarios}
     var stTxt = useState(""); var txt = stTxt[0], setTxt = stTxt[1];
@@ -100,12 +112,6 @@
   // cartera: el Material de capacitación con esa categoría le llega solo (ver cursoVisible).
   // Alta: create_user.php (cuenta <usuario>@dasaargentina.com) + doc usuarios/<uid>, igual que la app anterior.
   var ROLES_GESTOR = [{ v: "gestor", label: "Gestor" }, { v: "ingreso", label: "Gestor ingresante" }];
-  function claveAlAzar() {
-    var abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", out = "", buf = new Uint32Array(12);
-    try { window.crypto.getRandomValues(buf); } catch (e) { for (var k = 0; k < 12; k++) buf[k] = Math.floor(Math.random() * 1e9); }
-    for (var i = 0; i < 12; i++) out += abc[buf[i] % abc.length];
-    return out;
-  }
   function carterasDe(catalogo, cli) { var x = (catalogo || []).filter(function (c) { return c.cliente === cli; })[0]; return x ? (x.carteras || []).map(function (ct) { return ct.nombre; }) : []; }
 
   function SelectorClienteCartera(props) { // {cliente, cartera, catalogo, onChange({cliente, cartera}), compacto}
@@ -129,7 +135,8 @@
   }
 
   function NuevoGestor(props) { // {catalogo, existentes, onCerrar, onCreado}
-    var stF = useState({ name: "", user: "", legajo: "", neotelId: "", role: "gestor", cliente: "", cartera: "", pass: claveAlAzar() }); var f = stF[0], setF = stF[1];
+    var stF = useState({ name: "", user: "", legajo: "", neotelId: "", role: "gestor", cliente: "", cartera: "", pass: "" });
+    var stV = useState(false); var verClave = stV[0], setVerClave = stV[1]; var f = stF[0], setF = stF[1];
     var stE = useState(""); var err = stE[0], setErr = stE[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var set = function (patch) { setErr(""); setF(Object.assign({}, f, patch)); };
@@ -142,6 +149,8 @@
       if (!f.cliente) { setErr("Elegí el cliente del gestor."); return; }
       if (!f.cartera && carterasDe(props.catalogo, f.cliente).length > 1) { setErr("Elegí la cartera del gestor."); return; }
       var cartera = f.cartera || carterasDe(props.catalogo, f.cliente)[0] || "";
+      if (String(f.pass || "").length < 6) { setErr("Escribí la contraseña del gestor (al menos 6 caracteres)."); return; }
+      if (/\s/.test(f.pass)) { setErr("La contraseña no puede tener espacios."); return; }
       var email = user + "@dasaargentina.com";
       setGuardando(true);
       fetch("../create_user.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email, password: f.pass }) })
@@ -152,7 +161,7 @@
             role: f.role, estado: "activo", creadoEn: new Date().toISOString(), creadoPor: (V2.usuario && (V2.usuario.nombre || V2.usuario.email)) || "" };
           return V2.db.collection("usuarios").doc(d.uid).set(perfil).then(function () { return perfil; });
         })
-        .then(function (perfil) { setGuardando(false); props.onCreado(perfil, f.pass); })
+        .then(function (perfil) { setGuardando(false); props.onCreado(perfil); })
         .catch(function (e) { setGuardando(false); setErr((e && e.message) || String(e)); });
     };
     return <V2.Modal titulo="Nuevo gestor" onCerrar={props.onCerrar} ancho={620}>
@@ -166,9 +175,9 @@
         </V2.Campo>
         <V2.Campo etiqueta="Legajo"><input value={f.legajo} onChange={function (e) { set({ legajo: e.target.value }); }} placeholder="Ej: G-041" style={input} /></V2.Campo>
         <V2.Campo etiqueta="ID de Neotel"><input value={f.neotelId} onChange={function (e) { set({ neotelId: e.target.value.replace(/\D/g, "") }); }} placeholder="Ej: 1101" style={input} /></V2.Campo>
-        <V2.Campo etiqueta="Contraseña inicial">
-          <span style={{ display: "flex", gap: 6 }}><input value={f.pass} readOnly style={Object.assign({}, input, { fontFamily: "var(--mono)" })} />
-            <V2.Boton tipo="secundario" chico onClick={function () { set({ pass: claveAlAzar() }); }}>Otra</V2.Boton></span>
+        <V2.Campo etiqueta="Contraseña (la pone el administrador)">
+          <span style={{ display: "flex", gap: 6 }}><input type={verClave ? "text" : "password"} value={f.pass} autoComplete="new-password" onChange={function (e) { set({ pass: e.target.value }); }} placeholder="Mínimo 6 caracteres" style={Object.assign({}, input, { fontFamily: "var(--mono)" })} />
+            <V2.Boton tipo="secundario" chico onClick={function () { setVerClave(!verClave); }}>{verClave ? "Ocultar" : "Ver"}</V2.Boton></span>
         </V2.Campo>
       </div>
       <div style={{ marginTop: 12 }}>
@@ -193,6 +202,7 @@
     var stN = useState(false); var nuevo = stN[0], setNuevo = stN[1];
     var stOk = useState(null); var ok = stOk[0], setOk = stOk[1];
     var stF = useState({}); var errFila = stF[0], setErrFila = stF[1];
+    var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];
 
     useEffect(function () {
       V2.api(V2.config.api.catalogo, { accion: "clientes" }).then(function (d) { setCatalogo(d.clientes || []); }).catch(function () { setCatalogo([]); });
@@ -207,6 +217,11 @@
       V2.db.collection("usuarios").doc(g.id).set(Object.assign({}, cambios, { actualizadoEn: new Date().toISOString(), actualizadoPor: (V2.usuario && V2.usuario.email) || "" }), { merge: true })
         .catch(function (e) { setErrFila(function (p) { var n = Object.assign({}, p); n[g.id] = "No se pudo guardar: " + ((e && e.message) || e); return n; }); });
     };
+    var eliminar = function (g) {
+      setBorrando(null);
+      V2.db.collection("usuarios").doc(g.id).delete()
+        .catch(function (e) { setErrFila(function (p) { var n = Object.assign({}, p); n[g.id] = "No se pudo eliminar: " + ((e && e.message) || e); return n; }); });
+    };
     var norm = function (s) { return String(s || "").toLowerCase(); };
     if (lista === null) return <V2.Cargando texto="Cargando gestores…" />;
     var visibles = lista.filter(function (g) {
@@ -218,7 +233,8 @@
     var est = Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 });
 
     return <div>
-      {ok && <V2.Aviso tipo="ok" onCerrar={function () { setOk(null); }}>Se creó a <b>{ok.perfil.name}</b>. Para entrar a la capacitación: usuario <b className="v2-num">{ok.perfil.user}</b> · contraseña <b className="v2-num">{ok.pass}</b>. Pasásela ahora: no se vuelve a mostrar.</V2.Aviso>}
+      <style>{ESTILO_BASURERO}</style>
+      {ok && <V2.Aviso tipo="ok" onCerrar={function () { setOk(null); }}>Se creó a <b>{ok.perfil.name}</b>. Para entrar a la capacitación: usuario <b className="v2-num">{ok.perfil.user}</b> con la contraseña que le pusiste.</V2.Aviso>}
       {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
       {sinCartera > 0 && <V2.Aviso tipo="alerta">{sinCartera} gestor{sinCartera === 1 ? "" : "es"} sin cliente o cartera: no les llega el material de su cartera. Completalo en la grilla.</V2.Aviso>}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
@@ -233,7 +249,7 @@
       {!visibles.length ? <div className="v2-sub" style={{ padding: 20 }}>{lista.length ? "Ningún gestor coincide con el filtro." : "Todavía no hay gestores. Creá el primero con “+ Nuevo gestor”."}</div>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Gestor</th><th style={{ width: 170 }}>Rol</th><th>Cliente y cartera</th><th style={{ width: 110 }}>ID de Neotel</th><th style={{ width: 110 }}>Acceso</th></tr></thead>
+            <thead><tr><th>Gestor</th><th style={{ width: 170 }}>Rol</th><th>Cliente y cartera</th><th style={{ width: 110 }}>ID de Neotel</th><th style={{ width: 110 }}>Acceso</th><th style={{ width: 48 }}></th></tr></thead>
             <tbody>
               {visibles.map(function (g) {
                 var activo = g.estado !== "inactivo";
@@ -246,15 +262,23 @@
                     <td data-label="Cliente y cartera"><SelectorClienteCartera compacto cliente={g.cliente || ""} cartera={g.cartera || ""} catalogo={catalogo} onChange={function (v) { guardar(g, v); }} /></td>
                     <td data-label="ID de Neotel"><input aria-label={"ID de Neotel de " + (g.name || g.user)} defaultValue={g.neotelId || ""} onBlur={function (e) { var v = e.target.value.replace(/\D/g, ""); if (v !== String(g.neotelId || "")) guardar(g, { neotelId: v }); }} style={Object.assign({}, est, { width: 90 })} /></td>
                     <td data-label="Acceso"><V2.Boton tipo={activo ? "secundario" : "primario"} chico onClick={function () { guardar(g, { estado: activo ? "inactivo" : "activo" }); }}>{activo ? "Desactivar" : "Activar"}</V2.Boton></td>
+                    <td style={{ width: 48, textAlign: "right" }}><Basurero titulo={"Eliminar a " + (g.name || g.user)} onClick={function () { setBorrando(g.id); }} /></td>
                   </tr>
-                  {errFila[g.id] && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error">{errFila[g.id]}</V2.Aviso></td></tr>}
+                  {borrando === g.id && <tr><td colSpan={6} style={{ padding: "0 10px 10px" }}>
+                    <V2.Aviso tipo="alerta">
+                      ¿Eliminar a <b>{g.name || g.user}</b>? Deja de entrar a la capacitación y sale de esta lista (sus exámenes ya rendidos quedan en el Seguimiento).{" "}
+                      <V2.Boton tipo="peligro" chico onClick={function () { eliminar(g); }}>Sí, eliminar</V2.Boton>{" "}
+                      <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
+                    </V2.Aviso>
+                  </td></tr>}
+                  {errFila[g.id] && <tr><td colSpan={6} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error">{errFila[g.id]}</V2.Aviso></td></tr>}
                 </React.Fragment>;
               })}
             </tbody>
           </table>
         </div>}
       <div className="v2-sub" style={{ marginTop: 12, lineHeight: 1.6 }}><b>Gestor ingresante</b>: ve el material de tipo Inicial y Constante · <b>Gestor</b>: ve el de tipo Constante. En los dos casos, el material General y el de su cliente y cartera.</div>
-      {nuevo && <NuevoGestor catalogo={catalogo} existentes={lista} onCerrar={function () { setNuevo(false); }} onCreado={function (perfil, pass) { setNuevo(false); setOk({ perfil: perfil, pass: pass }); }} />}
+      {nuevo && <NuevoGestor catalogo={catalogo} existentes={lista} onCerrar={function () { setNuevo(false); }} onCreado={function (perfil) { setNuevo(false); setOk({ perfil: perfil }); }} />}
     </div>;
   }
 
@@ -281,6 +305,7 @@
     var stFila = useState({}); var errFila = stFila[0], setErrFila = stFila[1];
     var stEnCurso = useState({}); var enCurso = stEnCurso[0], setEnCurso = stEnCurso[1];
     var stQ = useState(""); var q = stQ[0], setQ = stQ[1];
+    var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];
 
     useEffect(function () {
       return V2.db.collection(V2.config.col.accesos).onSnapshot(
@@ -307,6 +332,18 @@
         .catch(function (e) { marcar(u.id, false, "No se pudo guardar: " + ((e && e.message) || e)); });
     };
 
+    // Eliminar (09/12/2026): borra usuarios_v2/<uid> y, si quedó, su invitación. Si vuelve a entrar con
+    // Google queda "esperando aprobación" (o sin acceso si no es del dominio).
+    var eliminar = function (u) {
+      setBorrando(null);
+      if (V2.usuario && u.id === V2.usuario.uid) { marcar(u.id, false, "No podés eliminarte a vos mismo."); return; }
+      marcar(u.id, true, "");
+      var batch = V2.db.batch();
+      batch.delete(V2.db.collection(V2.config.col.accesos).doc(u.id));
+      if (u.email) batch.delete(V2.db.collection(V2.config.col.invitaciones).doc(String(u.email).toLowerCase()));
+      batch.commit().then(function () { marcar(u.id, false, ""); })
+        .catch(function (e) { marcar(u.id, false, "No se pudo eliminar: " + ((e && e.message) || e)); });
+    };
     var norm = function (s) { return String(s || "").toLowerCase(); };
     var esProp = function (u) { return V2.config.propietarios.indexOf(norm(u.email)) >= 0; };
     var visibles = (lista || []).filter(function (u) { return !q.trim() || (norm(u.email) + " " + norm(u.nombre)).indexOf(norm(q.trim())) >= 0; });
@@ -319,6 +356,7 @@
     var activos = (lista || []).filter(function (u) { return V2.ROLES[u.role] && u.estado !== "inactivo"; }).length;
 
     return <div>
+      <style>{ESTILO_BASURERO}</style>
       {soyPropietario && <HabilitarMails usuarios={lista} />}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
         <input value={q} onChange={function (e) { setQ(e.target.value); }} placeholder="Buscar por mail o nombre…" style={Object.assign({}, V2.estiloInput, { minWidth: 260 })} />
@@ -331,7 +369,7 @@
       {lista && lista.length > 0 && visibles.length === 0 && <div className="v2-sub" style={{ padding: 20 }}>Nadie coincide con "{q}".</div>}
       {visibles.length > 0 && <div className="v2-tabla-caja">
         <table className="v2-tabla v2-tarjetas">
-          <thead><tr><th>Usuario</th><th>Rol</th><th>Acceso</th><th>Último ingreso</th></tr></thead>
+          <thead><tr><th>Usuario</th><th>Rol</th><th>Acceso</th><th>Último ingreso</th><th style={{ width: 48 }}></th></tr></thead>
           <tbody>
             {visibles.map(function (u) {
               var ocupado = !!enCurso[u.id];
@@ -359,8 +397,17 @@
                       </V2.Boton>}
                   </td>
                   <td data-label="Último ingreso">{fmtIngreso(u.ultimoIngreso)}</td>
+                  <td style={{ width: 48, textAlign: "right" }}>{!intocable && !(V2.usuario && u.id === V2.usuario.uid) && !ocupado &&
+                    <Basurero titulo={"Eliminar a " + (u.nombre || u.email)} onClick={function () { setBorrando(u.id); }} />}</td>
                 </tr>
-                {errFila[u.id] && <tr><td colSpan={4} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error" onCerrar={function () { marcar(u.id, false, ""); }}>{errFila[u.id]}</V2.Aviso></td></tr>}
+                {borrando === u.id && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}>
+                  <V2.Aviso tipo="alerta">
+                    ¿Eliminar a <b>{u.nombre || u.email}</b>? Pierde el acceso a la app. Si vuelve a entrar con Google queda esperando aprobación.{" "}
+                    <V2.Boton tipo="peligro" chico onClick={function () { eliminar(u); }}>Sí, eliminar</V2.Boton>{" "}
+                    <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
+                  </V2.Aviso>
+                </td></tr>}
+                {errFila[u.id] && <tr><td colSpan={5} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error" onCerrar={function () { marcar(u.id, false, ""); }}>{errFila[u.id]}</V2.Aviso></td></tr>}
               </React.Fragment>;
             })}
           </tbody>
