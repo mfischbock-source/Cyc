@@ -34,7 +34,6 @@ V2.config = {
   col: {
     metodos: "metodos_analisis",   // métodos de análisis (título + prompt)
     resultados: "analisis_v2",     // un doc por grabación × método: id = <grabacion>__<metodoId>
-    audiosManuales: "audios_manuales", // audios subidos a mano: id = <grabacion> (man_AAAAMM_xxx.ext)
     usuarios: "usuarios",          // solo lectura (nombres de operadores, perfil del logueado)
     agentesViejos: "agentes_ia",   // solo lectura (importar rúbricas al crear métodos)
     analisisViejos: "analisis_llamadas", // solo lectura (reusar transcripciones ya pagadas)
@@ -42,7 +41,8 @@ V2.config = {
     invitaciones: "invitaciones_v2", // mails habilitados de antemano por el propietario: id = mail, {role, creadoPor, usadoEn?}
     ingresos: "ingresos_v2",       // registro de ingresos (quién entró y cuándo): solo lo ve el propietario
     parametros: "parametros_cliente", // Parámetros de Análisis (ver V2.normalizarParametro)
-    listado: "configuracion"          // doc "listado_auditorias": template del Listado de auditorías
+    listado: "configuracion",         // doc "listado_auditorias": template del Listado de auditorías
+    auditorias: "auditorias_guardadas" // "Guardar análisis": id = <grabacion>__<metodoId>, {resultado, fila, gestorNombre, guardadoPor, guardadoEn}
   },
   // Login: entran los mails de este dominio y los que el propietario habilita a mano (Configuración → Usuarios).
   dominio: "dasaargentina.com",
@@ -309,6 +309,31 @@ V2.useOperadores = function () {
   return mapa;
 };
 V2.nombreOperador = function (mapa, id) { var k = String(id == null ? "" : id).trim(); return (mapa && mapa[k]) ? mapa[k].nombre : (k ? ("Operador " + k) : "—"); };
+
+// ── Auditorías guardadas: copia del análisis + los datos de la llamada, para verlos sin volver a buscar. ──
+// items = [{r: resultado, f: fila}]. Un doc por análisis (guardar dos veces el mismo lo pisa). Devuelve cuántos guardó.
+V2.CAMPOS_FILA_AUDITORIA = ["grabacion", "cliente", "cartera", "crm", "inicio", "idLlamada", "durSeg", "tipif", "titular", "dni", "telefono", "usuario", "manual", "nombreArchivo"];
+V2.guardarAuditorias = function (items, mapaOps) {
+  if (!V2.db) return Promise.reject(new Error("sin conexión a la base"));
+  var quien = (V2.usuario && V2.usuario.nombre) || (V2.auth && V2.auth.currentUser && V2.auth.currentUser.email) || "—";
+  var ahora = new Date().toISOString();
+  var col = V2.db.collection(V2.config.col.auditorias);
+  var lotes = [], lote = null, n = 0;
+  items.forEach(function (it) {
+    var r = it.r || {}, f = it.f || {};
+    if (!r.grabacion) return;
+    var fila = {};
+    V2.CAMPOS_FILA_AUDITORIA.forEach(function (k) { if (f[k] !== undefined && f[k] !== null) fila[k] = f[k]; });
+    if (!fila.grabacion) fila.grabacion = r.grabacion;
+    var doc = { resultado: JSON.parse(JSON.stringify(r)), fila: fila,
+      gestorNombre: f.usuario ? V2.nombreOperador(mapaOps, f.usuario) : "",
+      guardadoPor: quien, guardadoEn: ahora };
+    if (!lote || n % 400 === 0) { lote = V2.db.batch(); lotes.push(lote); }
+    lote.set(col.doc(V2.idResultado(r.grabacion, r.metodoId || "sin-metodo")), doc);
+    n++;
+  });
+  return Promise.all(lotes.map(function (b) { return b.commit(); })).then(function () { return n; });
+};
 
 // ── Registro de pantallas: cada archivo de pantalla se registra acá; la app arma el menú. ──
 // V2.registrar({id, titulo, grupo, icono, orden, componente})   grupo: "Calidad de audios" | "Capacitación" | "Configuración"

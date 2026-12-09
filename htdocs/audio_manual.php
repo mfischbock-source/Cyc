@@ -4,8 +4,11 @@
  * ───────────────────────────────────────────────────────────────────────────
  * ARCHIVO NUEVO: no reemplaza ni parchea a ningún otro. audio.php y transcribir.php solo leen el
  * NAS; este guarda, sirve y transcribe los audios que un supervisor sube a mano (v2/js/buscar.jsx,
- * botón "Cargar audio manual"). Los datos de cada audio (cliente, fecha, gestor, tipificación…)
- * los guarda el navegador en Firestore: audios_manuales/{grabacion}.
+ * botón "Cargar audio manual"). Aparecen en la grilla solo en esa sesión del navegador.
+ *
+ * Al subir quedan en uploads/audios_manuales/temporal/. Cuando se transcriben (o sea, cuando se
+ * analizan) pasan a uploads/audios_manuales/<AAAAMM>/ y se conservan. Los que quedan en temporal
+ * más de 48 h (no se hizo nada con ellos) se borran solos en la próxima subida.
  *
  *   POST multipart  accion=subir, audio=<archivo>       → {ok, grabacion, bytes}           (super)
  *   POST JSON       {accion:"transcribir", file}         → {transcripcion, motor}          (super)
@@ -42,7 +45,16 @@ function am_base(): string { return __DIR__ . '/uploads/audios_manuales'; }
 // Valida el nombre y devuelve la ruta (o null). Es la ÚNICA puerta del nombre al disco.
 function am_ruta(string $g): ?string {
     if (!preg_match('/^man_(\d{6})_[a-f0-9]{20}\.(wav|mp3|m4a|ogg|webm|opus)$/', $g, $m)) return null;
-    return am_base() . '/' . $m[1] . '/' . $g;
+    $fija = am_base() . '/' . $m[1] . '/' . $g;
+    $temp = am_base() . '/temporal/' . $g;
+    return (!is_file($fija) && is_file($temp)) ? $temp : $fija;
+}
+function am_es_temporal(string $ruta): bool { return basename(dirname($ruta)) === 'temporal'; }
+// Borra los audios subidos hace más de 48 h que nadie analizó.
+function am_limpiar_temporal(): void {
+    foreach (glob(am_base() . '/temporal/man_*') ?: [] as $f) {
+        if (is_file($f) && filemtime($f) < time() - 48 * 3600) @unlink($f);
+    }
 }
 
 // ── GET: escuchar / descargar ───────────────────────────────────────────────
@@ -101,8 +113,9 @@ if ($accion === 'subir') {
         am_fallar(400, 'El archivo no parece un audio (' . $mime . ').');
     }
     $mes = date('Ym');
-    $dir = am_base() . '/' . $mes;
+    $dir = am_base() . '/temporal';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) am_fallar(500, 'No se pudo crear la carpeta de audios (permisos de escritura en uploads?).');
+    am_limpiar_temporal();
     $ht = am_base() . '/.htaccess';
     if (!is_file($ht)) @file_put_contents($ht, "# Solo se escuchan por audio_manual.php (con sesión)\nRequire all denied\nOptions -Indexes\n");
     $g = 'man_' . $mes . '_' . bin2hex(random_bytes(10)) . '.' . $ext;
@@ -119,6 +132,11 @@ if ($accion === 'transcribir') {
     if (!$ruta || !is_file($ruta)) am_fallar(404, 'Audio no encontrado.');
     if (!defined('OPENAI_API_KEY') || OPENAI_API_KEY === '') am_fallar(503, 'No está configurada la clave de OpenAI para transcribir.');
     if (filesize($ruta) > AM_WHISPER_MAX) am_fallar(413, 'El audio pesa más de 25 MB y Whisper no lo acepta. Convertilo a mp3 (o cortalo) y volvé a subirlo.');
+    // Se analiza: el audio se conserva (sale de temporal a la carpeta del mes).
+    if (am_es_temporal($ruta)) {
+        $dest = am_base() . '/' . substr($g, 4, 6);
+        if ((is_dir($dest) || @mkdir($dest, 0775, true)) && @rename($ruta, $dest . '/' . $g)) $ruta = $dest . '/' . $g;
+    }
     $ext = strtolower(pathinfo($ruta, PATHINFO_EXTENSION));
     $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
     curl_setopt_array($ch, [
