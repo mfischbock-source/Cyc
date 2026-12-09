@@ -154,6 +154,7 @@
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
           <V2.Boton tipo="secundario" chico onClick={agregar} disabled={niveles.length >= 6}>+ Agregar nivel</V2.Boton>
           <V2.Boton tipo="link" chico onClick={function () { set({ niveles: copiaNiveles(V2.NIVELES_DEFECTO) }); }}>Usar los niveles por defecto (Malo / Bueno / Muy bueno)</V2.Boton>
+          <V2.Boton tipo="link" chico onClick={function () { set({ niveles: [{ nombre: "No cumple", desde: 0, color: "rojo" }, { nombre: "Cumple", desde: 71, color: "verde" }] }); }}>Usar No cumple (0–70%) / Cumple (71–100%)</V2.Boton>
         </div>
 
         {!error && <div style={{ marginTop: 16 }}>
