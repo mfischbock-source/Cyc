@@ -136,8 +136,9 @@ if ($tipo === 'multiple') {
             'preg'     => ['type' => 'string'],
             'opciones' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Entre 3 y 5 opciones (ideal 4), una sola correcta'],
             'correcta' => ['type' => 'integer', 'description' => 'Índice (desde 0) de la opción correcta'],
+            'fuente'   => ['type' => 'string', 'description' => 'Documento y parte del material de donde sale la pregunta y su respuesta (ej.: "Manual de cobranzas, sección Validación de identidad")'],
         ],
-        'required' => ['preg', 'opciones', 'correcta'], 'additionalProperties' => false,
+        'required' => ['preg', 'opciones', 'correcta', 'fuente'], 'additionalProperties' => false,
     ];
     $formato = 'multiple choice: cada pregunta con 4 opciones (una sola correcta, las incorrectas verosímiles; variá la posición de la correcta).';
 } else {
@@ -146,8 +147,9 @@ if ($tipo === 'multiple') {
         'properties' => [
             'preg'     => ['type' => 'string'],
             'esperada' => ['type' => 'string', 'description' => 'Respuesta esperada o puntos que tiene que mencionar, para que la IA corrija'],
+            'fuente'   => ['type' => 'string', 'description' => 'Documento y parte del material de donde sale la pregunta y su respuesta (ej.: "Manual de cobranzas, sección Validación de identidad")'],
         ],
-        'required' => ['preg', 'esperada'], 'additionalProperties' => false,
+        'required' => ['preg', 'esperada', 'fuente'], 'additionalProperties' => false,
     ];
     $formato = $tipo === 'audio'
         ? 'respuesta oral: el gestor graba su respuesta. Preguntas que se contesten hablando (por ejemplo, "¿qué le dirías al deudor si…?"), con la respuesta esperada o los puntos que tiene que mencionar.'
@@ -160,8 +162,15 @@ $schema = [
 ];
 $sistema = "Sos un capacitador de DASA, un call center de cobranzas de Argentina. Armás exámenes para gestores de cobranza "
     . "a partir del material de capacitación. Escribí en español rioplatense, claro y concreto. "
-    . "Las preguntas salen SIEMPRE del contenido de los documentos del material que se adjuntan: cada una tiene que poder responderse con lo que dicen. "
-    . "Repartí las preguntas entre los distintos documentos y temas. No inventes datos (montos, productos, políticas) que no estén en el material.";
+    . "REGLA PRINCIPAL: el examen se basa EXCLUSIVAMENTE en los documentos del material que se adjuntan. "
+    . "Cada pregunta, cada opción correcta y cada respuesta esperada tienen que salir de lo que dicen esos documentos y poder verificarse en ellos. "
+    . "No uses conocimientos generales de cobranzas, leyes, buenas prácticas ni nada que no esté escrito en el material, aunque sea correcto. "
+    . "Las opciones incorrectas tienen que ser claramente incorrectas según el material. "
+    . "El pedido del supervisor y la descripción de a quién va dirigido solo orientan el enfoque, el estilo y los ejemplos: nunca agregan contenido. "
+    . "Si el pedido menciona un tema que no está en el material, ignorá esa parte. "
+    . "En 'fuente' indicá de qué documento y de qué parte sale cada pregunta. "
+    . "Repartí las preguntas entre los distintos documentos y temas. No inventes datos (montos, productos, políticas, plazos) que no estén en el material. "
+    . "Si el material no alcanza para la cantidad pedida, devolvé menos preguntas antes que inventar.";
 $texto = "Material: " . ($matNombre !== '' ? $matNombre : '(sin nombre)') . "\n"
     . ($matDesc !== '' ? "Descripción: $matDesc\n" : '')
     . (count($archivos) ? "Archivos del material: " . implode(' · ', $archivos) . "\n" : '')
@@ -170,7 +179,7 @@ $texto = "Material: " . ($matNombre !== '' ? $matNombre : '(sin nombre)') . "\n"
     . "Cantidad: $cantidad preguntas\n"
     . ($pedido !== '' ? "Pedido del supervisor: $pedido\n" : '')
     . (count($existentes) ? "\nYa están en el examen (no las repitas ni las reformules):\n- " . implode("\n- ", $existentes) . "\n" : '')
-    . "\nArmá las $cantidad preguntas.";
+    . "\nArmá las $cantidad preguntas usando solo lo que dicen los documentos adjuntos.";
 $payload = [
     'model'         => defined('ANALISIS_MODELO') ? ANALISIS_MODELO : 'claude-haiku-4-5',
     'max_tokens'    => 8000,
@@ -207,9 +216,9 @@ foreach ($j['preguntas'] as $p) {
         $ops = array_slice($ops, 0, 6);
         $c = (int) ($p['correcta'] ?? -1);
         if (count($ops) < 2 || $c < 0 || $c >= count($ops)) continue;
-        $preguntas[] = ['preg' => $preg, 'opciones' => $ops, 'correcta' => $c];
+        $preguntas[] = ['preg' => $preg, 'opciones' => $ops, 'correcta' => $c, 'fuente' => ge_texto($p['fuente'] ?? '', 300)];
     } else {
-        $preguntas[] = ['preg' => $preg, 'esperada' => ge_texto($p['esperada'] ?? '', 2000)];
+        $preguntas[] = ['preg' => $preg, 'esperada' => ge_texto($p['esperada'] ?? '', 2000), 'fuente' => ge_texto($p['fuente'] ?? '', 300)];
     }
     if (count($preguntas) >= $cantidad) break;
 }

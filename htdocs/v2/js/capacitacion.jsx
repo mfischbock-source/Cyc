@@ -301,6 +301,7 @@
             <span style={{ fontSize: 13 }}><b>{i + 1}. {p.preg}</b>
               {p.opciones && <span style={{ display: "block", marginTop: 3 }}>{p.opciones.map(function (o, k) { return <span key={k} style={{ display: "block", color: k === p.correcta ? V2.C.green : V2.C.text, fontWeight: k === p.correcta ? 700 : 400 }}>{k === p.correcta ? "✓ " : "○ "}{o}</span>; })}</span>}
               {typeof p.esperada === "string" && <span className="v2-sub" style={{ display: "block", marginTop: 3 }}>Esperada: {p.esperada}</span>}
+              {p.fuente && <span className="v2-sub" style={{ display: "block", marginTop: 3 }}>📄 Sale de: {p.fuente}</span>}
             </span>
           </label>;
         })}
@@ -399,6 +400,81 @@
             placeholder="Ej.: en este examen sé más exigente con el uso del guion de Santander" style={estArea} />
         </V2.Campo>
       </div>}
+    </div>;
+  }
+
+  // ── Visor de documentos dentro de la página (09/12/2026) ──────────────────────────────
+  // Abrir en otra pestaña no siempre anda (popups bloqueados, archivos de la demo), así que el
+  // documento se ve debajo de su fila. PDF: PDF.js de cdnjs (la CSP de v2 deja scripts de cdnjs y
+  // fetch al mismo sitio; no deja iframes propios). El worker se carga como script y PDF.js trabaja
+  // en el hilo principal (un Worker de otro dominio o de blob: lo frena la CSP).
+  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+  var PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  var cargaPdfjs = null;
+  function cargarScript(src) {
+    return new Promise(function (ok, mal) {
+      var el = document.createElement("script"); el.src = src; el.async = true;
+      el.onload = function () { ok(); }; el.onerror = function () { mal(new Error("No se pudo cargar el visor de PDF.")); };
+      document.head.appendChild(el);
+    });
+  }
+  function pdfjs() {
+    if (window.pdfjsLib && window.pdfjsWorker) return Promise.resolve(window.pdfjsLib);
+    if (!cargaPdfjs) {
+      cargaPdfjs = cargarScript(PDFJS).then(function () { return cargarScript(PDFJS_WORKER); }).then(function () {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return window.pdfjsLib; });
+      cargaPdfjs.catch(function () { cargaPdfjs = null; });
+    }
+    return cargaPdfjs;
+  }
+  var MAX_PAGINAS = 60;
+  function VisorPdf(props) { // {url}
+    var ref = useRef(null);
+    var stE = useState({ cargando: true }); var est = stE[0], setEst = stE[1];
+    useEffect(function () {
+      var vivo = true, doc = null, caja = ref.current;
+      setEst({ cargando: true });
+      pdfjs().then(function (lib) { return lib.getDocument({ url: props.url, isEvalSupported: false }).promise; }).then(function (d) {
+        doc = d; if (!vivo) return;
+        var n = Math.min(d.numPages, MAX_PAGINAS), ancho = Math.max(300, (caja.clientWidth || 800) - 4);
+        var sig = function (i) {
+          if (!vivo || i > n) { if (vivo) setEst({ paginas: d.numPages, mostradas: n }); return; }
+          return d.getPage(i).then(function (pg) {
+            var v0 = pg.getViewport({ scale: 1 }), esc = ancho / v0.width, ratio = window.devicePixelRatio || 1;
+            var vp = pg.getViewport({ scale: esc * ratio });
+            var cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
+            cv.style.width = Math.round(vp.width / ratio) + "px"; cv.style.display = "block"; cv.style.margin = "0 auto 8px"; cv.style.boxShadow = "0 1px 4px rgba(0,0,0,.15)"; cv.style.background = "#fff";
+            if (caja) caja.appendChild(cv);
+            if (i === 1 && vivo) setEst({ cargando: true, paginas: d.numPages, parcial: true });
+            return pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise.then(function () { return sig(i + 1); });
+          });
+        };
+        return sig(1);
+      }).catch(function (e) { if (vivo) setEst({ error: (e && e.message) || String(e) }); });
+      return function () { vivo = false; if (doc) doc.destroy(); if (caja) caja.innerHTML = ""; };
+    }, [props.url]);
+    return <div>
+      {est.cargando && !est.parcial && <div className="v2-sub" style={{ padding: 10 }}>⏳ Abriendo el documento…</div>}
+      {est.error && <V2.Aviso tipo="error">No se pudo mostrar el PDF acá ({est.error}). Probá con “Abrir en otra pestaña”.</V2.Aviso>}
+      <div ref={ref} style={{ maxHeight: 640, overflow: "auto", background: "#e9ece8", borderRadius: 8, padding: est.error ? 0 : 8 }} />
+      {est.paginas > MAX_PAGINAS && !est.cargando && <div className="v2-sub" style={{ marginTop: 4 }}>Se muestran las primeras {MAX_PAGINAS} de {est.paginas} páginas: el resto, en otra pestaña.</div>}
+    </div>;
+  }
+  function esPdf(m) { return m.tipo === "pdf" || /\.pdf(\?|#|$)/i.test(String(m.path || m.url || "")); }
+  function VisorDocumento(props) { // {m}
+    var m = props.m;
+    var cuerpo;
+    if (m.tipo === "audio") cuerpo = <audio controls autoPlay src={m.url} style={{ width: "100%" }} />;
+    else if (m.tipo === "video") cuerpo = <video controls src={m.url} style={{ width: "100%", maxHeight: 420, borderRadius: 8, background: "#000" }} />;
+    else if (m.tipo === "imagen") cuerpo = <img src={m.url} alt={m.titulo} style={{ maxWidth: "100%", maxHeight: 480, borderRadius: 8 }} />;
+    else if (!m.link && esPdf(m)) cuerpo = <VisorPdf url={m.url} />;
+    else cuerpo = <V2.Aviso tipo="info">{m.link ? "Es un link: se abre en otra pestaña." : "Word, Excel y PowerPoint no se pueden ver dentro de la página: descargalo o abrilo en otra pestaña."}</V2.Aviso>;
+    return <div>
+      {cuerpo}
+      <div style={{ display: "flex", gap: 14, marginTop: 6 }}>
+        <a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">Abrir en otra pestaña ↗</a>
+        {!m.link && <a href={m.url} download={m.titulo || true} className="v2-sub">⬇ Descargar</a>}
+      </div>
     </div>;
   }
 
@@ -561,7 +637,6 @@
           <div className="v2-sub" style={{ marginTop: 6 }}>
             <label className="v2-btn v2-btn-primario v2-btn-chico" style={{ cursor: "pointer", display: "inline-block", marginRight: 10 }}>⬆ Subir documento
               <input type="file" multiple style={{ display: "none" }} onChange={function (e) { agregarArchivos(e.target.files); e.target.value = ""; }} /></label>
-            <a onClick={agregarLink} style={{ color: V2.C.info, cursor: "pointer", textDecoration: "underline" }}>pegar un link</a>
           </div>
         </div>
         {!c.materiales.length && <div className="v2-sub" style={{ textAlign: "center" }}>Todavía no hay documentos.</div>}
@@ -569,22 +644,21 @@
             imagen acá mismo; PDF, Office y links en otra pestaña, porque la CSP no deja iframes propios). */}
         {c.materiales.length > 0 && <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Documento</th><th style={{ width: 110 }}>Tipo</th><th style={{ width: 90 }}></th></tr></thead>
+            <thead><tr><th>Documentos</th><th style={{ width: 110 }}>Tipo</th><th style={{ width: 90 }}></th></tr></thead>
             <tbody>
               {c.materiales.map(function (m, j) {
-                var enLinea = m.tipo === "audio" || m.tipo === "video" || m.tipo === "imagen";
                 var abierto = viendo === m.id, editandoNom = renombrando === m.id;
-                var ver = function () { if (!m.url || editandoNom) return; if (enLinea) setViendo(abierto ? "" : m.id); else window.open(m.url, "_blank", "noopener"); };
+                var ver = function () { if (!m.url || editandoNom) return; setViendo(abierto ? "" : m.id); };
                 var parar = function (e) { e.stopPropagation(); };
                 return <React.Fragment key={m.id}>
-                  <tr className="v2k-fila" tabIndex={0} title={m.url ? (enLinea ? "Tocá para verlo" : "Tocá para abrirlo en otra pestaña") : "Sin archivo"} style={{ background: abierto ? V2.C.pale : undefined }}
+                  <tr className="v2k-fila" tabIndex={0} title={m.url ? (abierto ? "Tocá para cerrarlo" : "Tocá para verlo") : "Sin archivo"} style={{ background: abierto ? V2.C.pale : undefined }}
                     onClick={ver} onKeyDown={function (e) { if (e.key === "Enter" && e.target === e.currentTarget) ver(); }}>
                     <td><span style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
                       {editandoNom
                         ? <input autoFocus aria-label={"Nombre del documento " + (j + 1)} value={m.titulo} onClick={parar} onChange={function (e) { setMat(j, { titulo: e.target.value }); }}
                           onBlur={function () { setRenombrando(""); }} onKeyDown={function (e) { parar(e); if (e.key === "Enter") setRenombrando(""); }} style={Object.assign({}, V2.estiloInput, { flex: 1 })} />
-                        : <b style={{ fontWeight: 600 }}>{m.titulo || "(sin nombre)"}{m.url && !enLinea ? " ↗" : ""}</b>}
+                        : <b style={{ fontWeight: 600 }}>{abierto ? "▾ " : ""}{m.titulo || "(sin nombre)"}</b>}
                       {!m.url && <span className="v2-sub" style={{ display: "inline" }}>sin archivo</span>}
                     </span></td>
                     <td data-label="Tipo">{m.link ? "Link" : (m.tipo || "—")}</td>
@@ -597,12 +671,7 @@
                       </button>
                     </td>
                   </tr>
-                  {abierto && <tr><td colSpan={3} style={{ padding: "0 10px 10px" }}>
-                    {m.tipo === "audio" && <audio controls autoPlay src={m.url} style={{ width: "100%" }} />}
-                    {m.tipo === "video" && <video controls src={m.url} style={{ width: "100%", maxHeight: 420, borderRadius: 8, background: "#000" }} />}
-                    {m.tipo === "imagen" && <img src={m.url} alt={m.titulo} style={{ maxWidth: "100%", maxHeight: 480, borderRadius: 8 }} />}
-                    <div><a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">Abrir en otra pestaña ↗</a></div>
-                  </td></tr>}
+                  {abierto && <tr><td colSpan={3} style={{ padding: "0 10px 10px" }}><VisorDocumento m={m} /></td></tr>}
                 </React.Fragment>;
               })}
             </tbody>
