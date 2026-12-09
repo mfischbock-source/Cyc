@@ -419,6 +419,7 @@
     var stDrag = useState(false); var drag = stDrag[0], setDrag = stDrag[1];
     var stQG = useState(""); var qG = stQG[0], setQG = stQG[1];
     var stVi = useState(""); var viendo = stVi[0], setViendo = stVi[1];          // archivo con la vista previa abierta
+    var stRn = useState(""); var renombrando = stRn[0], setRenombrando = stRn[1]; // archivo con el nombre en edición
     var examenRef = useRef(null);
     var set = function (patch) { setC(function (prev) { return Object.assign({}, prev, patch); }); };
 
@@ -528,8 +529,11 @@
 
     return <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-        <V2.Boton tipo="secundario" chico onClick={props.onCancelar}>← Material</V2.Boton>
-        <div style={{ fontWeight: 700, fontSize: 16 }}>{c.id ? "Editar material" : "Nuevo material"}</div>
+        <V2.Boton tipo="secundario" chico onClick={props.onCancelar}>← Volver</V2.Boton>
+        <style>{".v2k-fila{cursor:pointer}.v2k-fila:hover td{background:#f3f6f1}.v2k-fila:focus-visible{outline:2px solid #437540;outline-offset:-2px}"
+          + ".v2k-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center;font-size:15px}"
+          + ".v2k-basurero:hover{color:#c0392b;background:#fbe9e7}.v2k-basurero:focus-visible{outline:2px solid #c0392b}"
+          + ".v2k-lapiz:hover{color:#437540;background:#eef4ec}"}</style>
       </div>
       {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
 
@@ -544,10 +548,6 @@
               </select>
             </V2.Campo>
             <V2.Campo etiqueta="Categoría"><SelectorCategoria material={c} catalogo={props.catalogo} onChange={set} /></V2.Campo>
-            <V2.Campo etiqueta="Exámenes">
-              <V2.Boton tipo="link" chico onClick={function () { if (examenRef.current) examenRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
-                {c.examenes.length ? ((c.examenes.length === 1 ? ("1 examen · " + V2.nombreTipoExamen(c.examenes[0].tipo)) : (c.examenes.length + " exámenes")) + " · " + c.examenes.filter(function (x) { return x.activo !== false; }).length + " activo(s) · ver ↓") : "Ninguno · agregar ↓"}</V2.Boton>
-            </V2.Campo>
             {c.id && !c.activo && <V2.Boton tipo="secundario" chico title="Este material está inactivo: los gestores no lo ven" onClick={function () { set({ activo: true }); }}>Inactivo · activar</V2.Boton>}
           </div>
         </div>
@@ -559,38 +559,58 @@
           style={{ border: "2px dashed " + (drag ? V2.C.green : V2.C.border), background: drag ? V2.C.pale : V2.C.bg, borderRadius: 10, padding: "18px 14px", textAlign: "center", marginBottom: 10 }}>
           <div style={{ fontWeight: 600 }}>{subiendo ? ("⏳ Subiendo " + subiendo + "…") : "Arrastrá archivos acá (PDF, Word, Excel, PPT, video, audio, imagen)"}</div>
           <div className="v2-sub" style={{ marginTop: 6 }}>
-            <label style={{ color: V2.C.info, cursor: "pointer", textDecoration: "underline" }}>elegir del disco
+            <label className="v2-btn v2-btn-primario v2-btn-chico" style={{ cursor: "pointer", display: "inline-block", marginRight: 10 }}>⬆ Subir documento
               <input type="file" multiple style={{ display: "none" }} onChange={function (e) { agregarArchivos(e.target.files); e.target.value = ""; }} /></label>
-            {" · "}<a onClick={agregarLink} style={{ color: V2.C.info, cursor: "pointer", textDecoration: "underline" }}>pegar un link</a>
+            <a onClick={agregarLink} style={{ color: V2.C.info, cursor: "pointer", textDecoration: "underline" }}>pegar un link</a>
           </div>
         </div>
-        {!c.materiales.length && <div className="v2-sub" style={{ textAlign: "center" }}>Todavía no hay material.</div>}
-        {c.materiales.map(function (m, j) {
-          var enLinea = m.tipo === "audio" || m.tipo === "video" || m.tipo === "imagen";
-          var abierto = viendo === m.id;
-          return <div key={m.id} style={{ padding: "7px 9px", background: V2.C.bg, borderRadius: 8, marginBottom: 6 }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
-              <input aria-label={"Título del archivo " + (j + 1)} value={m.titulo} onChange={function (e) { setMat(j, { titulo: e.target.value }); }} style={Object.assign({}, V2.estiloInput, { flex: "1 1 200px" })} />
-              {m.url && (enLinea
-                ? <V2.Boton tipo="secundario" chico onClick={function () { setViendo(abierto ? "" : m.id); }}>{abierto ? "Cerrar" : "Ver"}</V2.Boton>
-                : <a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-btn v2-btn-secundario v2-btn-chico" style={{ textDecoration: "none" }} title="Se abre en otra pestaña">Ver ↗</a>)}
-              {!m.url && <span className="v2-sub" style={{ display: "inline" }}>sin archivo</span>}
-              <V2.Boton tipo="peligro" chico title="Quitar este archivo" onClick={function () { delMat(j); }}>✕</V2.Boton>
-            </div>
-            {abierto && <div style={{ marginTop: 8 }}>
-              {m.tipo === "audio" && <audio controls autoPlay src={m.url} style={{ width: "100%" }} />}
-              {m.tipo === "video" && <video controls src={m.url} style={{ width: "100%", maxHeight: 420, borderRadius: 8, background: "#000" }} />}
-              {m.tipo === "imagen" && <img src={m.url} alt={m.titulo} style={{ maxWidth: "100%", maxHeight: 480, borderRadius: 8 }} />}
-              <div><a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">Abrir en otra pestaña ↗</a></div>
-            </div>}
-          </div>;
-        })}
+        {!c.materiales.length && <div className="v2-sub" style={{ textAlign: "center" }}>Todavía no hay documentos.</div>}
+        {/* 09/12/2026: los documentos son una grilla; tocando la fila se ve el documento (audio, video e
+            imagen acá mismo; PDF, Office y links en otra pestaña, porque la CSP no deja iframes propios). */}
+        {c.materiales.length > 0 && <div className="v2-tabla-caja">
+          <table className="v2-tabla v2-tarjetas">
+            <thead><tr><th>Documento</th><th style={{ width: 110 }}>Tipo</th><th style={{ width: 90 }}></th></tr></thead>
+            <tbody>
+              {c.materiales.map(function (m, j) {
+                var enLinea = m.tipo === "audio" || m.tipo === "video" || m.tipo === "imagen";
+                var abierto = viendo === m.id, editandoNom = renombrando === m.id;
+                var ver = function () { if (!m.url || editandoNom) return; if (enLinea) setViendo(abierto ? "" : m.id); else window.open(m.url, "_blank", "noopener"); };
+                var parar = function (e) { e.stopPropagation(); };
+                return <React.Fragment key={m.id}>
+                  <tr className="v2k-fila" tabIndex={0} title={m.url ? (enLinea ? "Tocá para verlo" : "Tocá para abrirlo en otra pestaña") : "Sin archivo"} style={{ background: abierto ? V2.C.pale : undefined }}
+                    onClick={ver} onKeyDown={function (e) { if (e.key === "Enter" && e.target === e.currentTarget) ver(); }}>
+                    <td><span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <span style={{ fontSize: 17 }}>{ICONO_TIPO[m.tipo] || "📎"}</span>
+                      {editandoNom
+                        ? <input autoFocus aria-label={"Nombre del documento " + (j + 1)} value={m.titulo} onClick={parar} onChange={function (e) { setMat(j, { titulo: e.target.value }); }}
+                          onBlur={function () { setRenombrando(""); }} onKeyDown={function (e) { parar(e); if (e.key === "Enter") setRenombrando(""); }} style={Object.assign({}, V2.estiloInput, { flex: 1 })} />
+                        : <b style={{ fontWeight: 600 }}>{m.titulo || "(sin nombre)"}{m.url && !enLinea ? " ↗" : ""}</b>}
+                      {!m.url && <span className="v2-sub" style={{ display: "inline" }}>sin archivo</span>}
+                    </span></td>
+                    <td data-label="Tipo">{m.link ? "Link" : (m.tipo || "—")}</td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={parar}>
+                      <button type="button" className="v2k-basurero v2k-lapiz" title="Cambiar el nombre" aria-label={"Cambiar el nombre de " + m.titulo} onClick={function () { setRenombrando(editandoNom ? "" : m.id); }}>✎</button>
+                      <button type="button" className="v2k-basurero" title="Quitar este documento" aria-label={"Quitar " + m.titulo} onClick={function () { if (abierto) setViendo(""); delMat(j); }}>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                        </svg>
+                      </button>
+                    </td>
+                  </tr>
+                  {abierto && <tr><td colSpan={3} style={{ padding: "0 10px 10px" }}>
+                    {m.tipo === "audio" && <audio controls autoPlay src={m.url} style={{ width: "100%" }} />}
+                    {m.tipo === "video" && <video controls src={m.url} style={{ width: "100%", maxHeight: 420, borderRadius: 8, background: "#000" }} />}
+                    {m.tipo === "imagen" && <img src={m.url} alt={m.titulo} style={{ maxWidth: "100%", maxHeight: 480, borderRadius: 8 }} />}
+                    <div><a href={m.url} target="_blank" rel="noopener noreferrer" className="v2-sub">Abrir en otra pestaña ↗</a></div>
+                  </td></tr>}
+                </React.Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>}
       </V2.Tarjeta>
 
       <div ref={examenRef}><V2.Tarjeta titulo="Exámenes">
-        <style>{".v2k-basurero{border:0;background:none;color:#7b8f7d;padding:6px;border-radius:6px;cursor:pointer;display:inline-grid;place-items:center}"
-          + ".v2k-basurero:hover{color:#c0392b;background:#fbe9e7}.v2k-basurero:focus-visible{outline:2px solid #c0392b}"}</style>
         <div className="v2-sub" style={{ marginBottom: 10 }}>
           Un material puede no tener examen, tener uno o varios; cada uno con su tipo. Los gestores ven y rinden solo los <b>activos</b>, con la nota mínima y los intentos de la grilla, y para completar el material tienen que aprobar todos los activos. Un examen nuevo arranca inactivo: creá las preguntas con IA, guardalas y activalo. Tocá un examen para ver y editar sus preguntas.
         </div>
