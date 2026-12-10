@@ -13,9 +13,12 @@
   var DOC = "informes_auditoria";
   var URL_IA = "../informe_auditoria.php";
   var PROMPT_EJEMPLO = "Informe de calidad de gestión para el cliente.\n"
-    + "1. Resumen ejecutivo (3 o 4 líneas): cantidad de llamadas auditadas, % de cumplimiento promedio y conclusión general.\n"
-    + "2. Resultados: tabla con la distribución por calificación.\n"
-    + "3. Cumplimiento por atributo: tabla con cada atributo y su % de cumplimiento; destacá los más bajos.\n"
+    + "En cada llamada evaluá si el gestor cumple: saludo y presentación, validación de identidad del titular, información clara de la deuda, "
+    + "propuesta de pago, cierre con compromiso (fecha y monto) y trato respetuoso.\n\n"
+    + "El informe tiene que tener:\n"
+    + "1. Resumen ejecutivo (3 o 4 líneas): cantidad de llamadas auditadas, % de cumplimiento general y conclusión.\n"
+    + "2. Cumplimiento por punto evaluado: tabla con cada punto, cuántas llamadas lo cumplen y el %; destacá los más bajos.\n"
+    + "3. Resultado por llamada: tabla con fecha, tipificación, % de cumplimiento y observación breve.\n"
     + "4. Hallazgos principales: fortalezas y oportunidades de mejora, con ejemplos concretos de las llamadas (sin datos del deudor).\n"
     + "5. Plan de acción: qué va a hacer DASA (capacitación, monitoreo, feedback a gestores).\n"
     + "Tono profesional y positivo, sin nombres de gestores.";
@@ -93,50 +96,50 @@
     bajar(new Blob(["﻿", html], { type: "application/msword" }), nombreSeguro(titulo) + ".doc");
   }
 
-  // ── Datos que van a la IA (sin datos del deudor) ───────────────────────────────────────
+  // ── Datos que van a la IA (sin DNI ni teléfono del deudor) ───────────────────────────────
+  var MAX_LLAMADAS = 60, MAX_TRANSCRIPCION = 8000;
+  var cacheTx = {};   // grabación → transcripción, para no volver a pagar Whisper en la misma sesión
   function criteriosDe(r) {
     var an = (r && r.analisis) || {}, cr = Array.isArray(an.criterios) ? an.criterios : [];
     return cr.filter(function (c) { return c && c.aplica !== false; });
   }
   function nomCrit(c) { return c.nombre || c.criterio || c.tema || ""; }
+  // items: [{f, r|null, tx}] → lo que se manda a informe_auditoria.php.
   function armarDatos(items, mapaOps) {
-    var llamadas = [], porCal = {}, attrs = {}, gest = {}, fechas = [], clientes = {}, suma = 0, nVal = 0, noAptas = 0;
+    var llamadas = [], porCal = {}, attrs = {}, fechas = [], clientes = {}, suma = 0, nVal = 0, conAnalisis = 0;
     items.forEach(function (it) {
-      var r = it.r, f = it.f, an = r.analisis || {}, valida = r.es_valida !== false, s = typeof r.score === "number" ? Math.round(r.score) : null;
-      var gestor = V2.nombreOperador(mapaOps, r.usuario || f.usuario);
-      var cal = valida ? (V2.calificarResultado(r) || {}).nombre || "" : "No apta";
-      var fecha = String(f.inicio || r.fecha || "").slice(0, 10);
+      var r = it.r, f = it.f, an = (r && r.analisis) || {};
+      var fecha = String(f.inicio || (r && r.fecha) || "").slice(0, 10);
       if (fecha) fechas.push(fecha);
-      var cli = r.cliente || f.cliente || ""; if (cli) clientes[cli] = 1;
-      porCal[cal || "Sin calificación"] = (porCal[cal || "Sin calificación"] || 0) + 1;
-      if (!valida) noAptas++;
-      if (valida && s !== null) {
-        suma += s; nVal++;
-        var g = gest[gestor] || (gest[gestor] = { llamadas: 0, suma: 0 }); g.llamadas++; g.suma += s;
+      var cli = (r && r.cliente) || f.cliente || ""; if (cli && !f.manual) clientes[cli] = 1;
+      var l = { fecha: V2.fmtFecha(fecha), cliente: f.manual ? "" : cli, cartera: f.cartera || "", gestor: V2.nombreOperador(mapaOps, (r && r.usuario) || f.usuario),
+        tipif: (r && r.tipif) || f.tipif || "", duracion: V2.fmtDur((r && r.durSeg) || f.durSeg) };
+      if (it.tx) l.transcripcion = String(it.tx).slice(0, MAX_TRANSCRIPCION);
+      if (r) {
+        conAnalisis++;
+        var valida = r.es_valida !== false, sc = typeof r.score === "number" ? Math.round(r.score) : null;
+        var cal = valida ? ((V2.calificarResultado(r) || {}).nombre || "") : "No apta";
+        porCal[cal || "Sin calificación"] = (porCal[cal || "Sin calificación"] || 0) + 1;
+        if (valida && sc !== null) { suma += sc; nVal++; }
+        var cr = valida ? criteriosDe(r) : [];
+        cr.forEach(function (c) { var k = nomCrit(c); if (!k) return; var a = attrs[k] || (attrs[k] = { evaluadas: 0, cumple: 0 }); a.evaluadas++; if (Number(c.puntaje) >= 50) a.cumple++; });
+        l.analisisPrevio = {
+          parametro: r.metodoTitulo || "", calificacion: cal, cumplimiento: valida && sc !== null ? sc + "%" : "",
+          noCumplidos: cr.filter(function (c) { return Number(c.puntaje) < 50; }).map(function (c) { return nomCrit(c) + (c.comentario ? ": " + c.comentario : ""); }).join(" · "),
+          justificacion: valida ? (an.analisis || "") : ("No apta: " + (an.motivo_invalida || an.motivo || ""))
+        };
       }
-      var cr = valida ? criteriosDe(r) : [];
-      cr.forEach(function (c) {
-        var k = nomCrit(c); if (!k) return;
-        var a = attrs[k] || (attrs[k] = { evaluadas: 0, cumple: 0 });
-        a.evaluadas++; if (Number(c.puntaje) >= 50) a.cumple++;
-      });
-      llamadas.push({
-        fecha: V2.fmtFecha(fecha), gestor: gestor, tipif: r.tipif || f.tipif || "", duracion: V2.fmtDur ? V2.fmtDur(r.durSeg || f.durSeg) : "",
-        calificacion: cal, cumplimiento: valida && s !== null ? s + "%" : "",
-        cumplidos: cr.filter(function (c) { return Number(c.puntaje) >= 50; }).map(nomCrit).join(" · "),
-        noCumplidos: cr.filter(function (c) { return Number(c.puntaje) < 50; }).map(function (c) { return nomCrit(c) + (c.comentario ? ": " + c.comentario : ""); }).join(" · "),
-        justificacion: valida ? (an.analisis || "") : ("No apta: " + (an.motivo_invalida || an.motivo || "")),
-        recomendacion: an.recomendacion || ""
-      });
+      llamadas.push(l);
     });
     fechas.sort();
-    var resumen = {
-      llamadasAuditadas: items.length, llamadasValidas: nVal, noAptas: noAptas,
-      cumplimientoPromedio: nVal ? Math.round(suma / nVal) + "%" : "—",
-      porCalificacion: porCal,
-      cumplimientoPorAtributo: Object.keys(attrs).map(function (k) { var a = attrs[k]; return { atributo: k, evaluadas: a.evaluadas, cumplimiento: Math.round(a.cumple / a.evaluadas * 100) + "%" }; }),
-      porGestor: Object.keys(gest).map(function (k) { var g = gest[k]; return { gestor: k, llamadas: g.llamadas, cumplimientoPromedio: Math.round(g.suma / g.llamadas) + "%" }; })
-    };
+    var resumen = { llamadasSeleccionadas: items.length, conTranscripcion: llamadas.filter(function (l) { return l.transcripcion; }).length, conAnalisisPrevio: conAnalisis };
+    if (conAnalisis) {
+      resumen.analisisPrevios = {
+        nota: "Solo de las " + conAnalisis + " llamadas que ya estaban analizadas en la plataforma, con su parámetro de análisis.",
+        cumplimientoPromedio: nVal ? Math.round(suma / nVal) + "%" : "—", porCalificacion: porCal,
+        cumplimientoPorAtributo: Object.keys(attrs).map(function (k) { var a = attrs[k]; return { atributo: k, evaluadas: a.evaluadas, cumplimiento: Math.round(a.cumple / a.evaluadas * 100) + "%" }; })
+      };
+    }
     return {
       cliente: Object.keys(clientes).join(", "),
       periodo: fechas.length ? (V2.fmtFecha(fechas[0]) + (fechas[fechas.length - 1] !== fechas[0] ? " al " + V2.fmtFecha(fechas[fechas.length - 1]) : "")) : "",
@@ -145,47 +148,83 @@
   }
 
   // ── Modal: Buscar y analizar → tildadas → "Informe para el cliente…" ───────────────────
-  V2.ModalInforme = function (props) { // {items:[{r,f}], sinAnalisis, mapaOps, onCerrar}
+  // 1) transcribe las que no tienen transcripción (igual que al analizar), 2) manda las
+  // transcripciones + el prompt del tipo de informe a la IA, que analiza y redacta el informe.
+  V2.ModalInforme = function (props) { // {items:[{f, r|null}], mapaOps, obtenerTranscripcion(fila), onCerrar}
     var tipos = useTipos();
     V2.useNiveles();
     var items = props.items || [];
-    var datos = useMemo(function () { return armarDatos(items, props.mapaOps); }, [items]);
-    var clientesSel = datos.cliente ? datos.cliente.split(", ") : [];
+    var clientesSel = {};
+    items.forEach(function (it) { var c = (it.r && it.r.cliente) || it.f.cliente; if (c && !it.f.manual) clientesSel[c] = 1; });
+    var listaCli = Object.keys(clientesSel);
     var lista = (tipos.lista || []).slice().sort(function (a, b) {
-      var ra = !a.cliente || clientesSel.indexOf(a.cliente) >= 0 ? 0 : 1, rb = !b.cliente || clientesSel.indexOf(b.cliente) >= 0 ? 0 : 1;
+      var ra = !a.cliente || listaCli.indexOf(a.cliente) >= 0 ? 0 : 1, rb = !b.cliente || listaCli.indexOf(b.cliente) >= 0 ? 0 : 1;
       return ra - rb || a.nombre.localeCompare(b.nombre);
     });
     var stSel = useState(""); var sel = stSel[0], setSel = stSel[1];
     var tipo = lista.filter(function (t) { return t.id === sel; })[0] || lista[0];
-    var stC = useState(false); var corriendo = stC[0], setCorriendo = stC[1];
+    var stF = useState(null); var fase = stF[0], setFase = stF[1];   // null | {texto, hechos, total}
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
+    var stFall = useState([]); var fallidas = stFall[0], setFallidas = stFall[1];
     var stMd = useState(""); var md = stMd[0], setMd = stMd[1];
     var stEd = useState(false); var editando = stEd[0], setEditando = stEd[1];
     var stAv = useState(""); var aviso = stAv[0], setAviso = stAv[1];
+    var corriendo = !!fase;
+    var conAnalisis = items.filter(function (it) { return it.r; }).length;
+    var demasiadas = items.length > MAX_LLAMADAS;
 
-    var generar = function () {
-      if (!tipo) return;
-      setCorriendo(true); setErr(""); setAviso(""); setEditando(false);
-      V2.api(URL_IA, { informe: { nombre: tipo.nombre, prompt: tipo.prompt }, cliente: datos.cliente, periodo: datos.periodo, resumen: datos.resumen, llamadas: datos.llamadas }, 200000)
-        .then(function (d) { setMd(d.informe || ""); if (d.cortado) setAviso("El informe salió muy largo y quedó cortado al final: revisalo o pedí menos detalle en el prompt."); })
-        .catch(function (e) { setErr((e && e.message) || "No se pudo generar el informe."); })
-        .finally(function () { setCorriendo(false); });
+    // Transcripciones: de la caché, del análisis ya hecho, o se piden (de a 3 en paralelo).
+    var transcribir = function () {
+      var pend = items.filter(function (it) { return !cacheTx[it.f.grabacion] && !(it.r && it.r.transcripcion); });
+      var hechos = items.length - pend.length, fall = [], i = 0;
+      setFase({ texto: "Transcribiendo las llamadas", hechos: hechos, total: items.length });
+      return new Promise(function (ok) {
+        var activos = 0;
+        var siguiente = function () {
+          if (i >= pend.length && !activos) { ok(fall); return; }
+          while (activos < 3 && i < pend.length) {
+            (function (it) {
+              activos++;
+              props.obtenerTranscripcion(it.f).then(function (t) { if (t && t.transcripcion) cacheTx[it.f.grabacion] = t.transcripcion; else fall.push({ f: it.f, motivo: "sin texto" }); },
+                function (e) { fall.push({ f: it.f, motivo: (e && e.message) || "no se pudo transcribir" }); })
+                .then(function () { activos--; hechos++; setFase({ texto: "Transcribiendo las llamadas", hechos: hechos, total: items.length }); siguiente(); });
+            })(pend[i++]);
+          }
+        };
+        siguiente();
+      });
     };
-    var titulo = (tipo ? tipo.nombre : "Informe de auditoría") + (datos.cliente ? " - " + datos.cliente : "") + " - " + V2.hoy().split("-").reverse().join("-");
+    var generar = function () {
+      if (!tipo || demasiadas) return;
+      setErr(""); setAviso(""); setEditando(false); setFallidas([]);
+      transcribir().then(function (fall) {
+        setFallidas(fall);
+        var usar = items.map(function (it) { return { f: it.f, r: it.r, tx: cacheTx[it.f.grabacion] || (it.r && it.r.transcripcion) || "" }; })
+          .filter(function (it) { return it.tx || it.r; });
+        if (!usar.length) throw new Error("No se pudo transcribir ninguna de las llamadas tildadas.");
+        var datos = armarDatos(usar, props.mapaOps);
+        setFase({ texto: "La IA está analizando " + usar.length + " llamada" + (usar.length === 1 ? "" : "s") + " y redactando el informe… puede tardar unos minutos", hechos: 0, total: 0 });
+        return V2.api(URL_IA, { informe: { nombre: tipo.nombre, prompt: tipo.prompt }, cliente: datos.cliente, periodo: datos.periodo, resumen: datos.resumen, llamadas: datos.llamadas }, 300000)
+          .then(function (d) { setMd(d.informe || ""); if (d.cortado) setAviso("El informe salió muy largo y quedó cortado al final: revisalo o pedí menos detalle en el prompt."); });
+      }).catch(function (e) { setErr((e && e.message) || "No se pudo generar el informe."); })
+        .then(function () { setFase(null); });
+    };
+    var titulo = (tipo ? tipo.nombre : "Informe de auditoría") + (listaCli.length ? " - " + listaCli.join(", ") : "") + " - " + V2.hoy().split("-").reverse().join("-");
     var copiar = function () {
       try { navigator.clipboard.writeText(md).then(function () { setAviso("Texto copiado."); }, function () { setAviso("No se pudo copiar: seleccionalo a mano."); }); }
       catch (e) { setAviso("No se pudo copiar: seleccionalo a mano."); }
     };
+    var pct = fase && fase.total ? Math.round(fase.hechos / fase.total * 100) : 0;
 
-    return <V2.Modal titulo="Informe para el cliente" onCerrar={corriendo ? function () {} : props.onCerrar} ancho={md ? 900 : 640}>
+    return <V2.Modal titulo="Informe para el cliente" onCerrar={corriendo ? function () {} : props.onCerrar} ancho={md ? 900 : 660}>
       <style>{CSS_INFORME}</style>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div className="v2-sub" style={{ lineHeight: 1.5 }}>
-          <b>{items.length}</b> llamada{items.length === 1 ? "" : "s"} analizada{items.length === 1 ? "" : "s"}{datos.cliente ? " de " + datos.cliente : ""}{datos.periodo ? " · " + datos.periodo : ""}
-          {" "}· cumplimiento promedio <b>{datos.resumen.cumplimientoPromedio}</b>.
-          {props.sinAnalisis > 0 && <span> {props.sinAnalisis} tildada{props.sinAnalisis === 1 ? "" : "s"} sin analizar no se incluye{props.sinAnalisis === 1 ? "" : "n"}.</span>}
-          {" "}A la IA van los resultados de los análisis, sin datos del deudor.
+          <b>{items.length}</b> llamada{items.length === 1 ? "" : "s"} tildada{items.length === 1 ? "" : "s"}{listaCli.length ? " de " + listaCli.join(", ") : ""}
+          {conAnalisis > 0 ? " (" + conAnalisis + " ya analizada" + (conAnalisis === 1 ? "" : "s") + ")" : ""}.
+          {" "}Al generar, se transcriben las que falten y la IA <b>analiza cada llamada según el prompt del tipo de informe</b> y redacta el informe.
         </div>
+        {demasiadas && <V2.Aviso tipo="error">Son {items.length} llamadas: el informe se arma con hasta {MAX_LLAMADAS}. Destildá algunas.</V2.Aviso>}
         {tipos.error && <V2.Aviso tipo="error">{tipos.error}</V2.Aviso>}
         {tipos.lista === null ? <V2.Cargando texto="Cargando tipos de informe…" /> : !lista.length ?
           <V2.Aviso tipo="alerta">Todavía no hay tipos de informe.{" "}
@@ -199,13 +238,24 @@
                 {lista.map(function (t) { return <option key={t.id} value={t.id}>{t.nombre || "(sin nombre)"}{t.cliente ? " · " + t.cliente : " · todos los clientes"}</option>; })}
               </select>
             </div>
-            <V2.Boton disabled={corriendo || !items.length || !tipo || !String(tipo.prompt).trim()} onClick={generar}>{corriendo ? "Preparando el informe…" : (md ? "↻ Volver a generar" : "✨ Generar informe")}</V2.Boton>
+            <V2.Boton disabled={corriendo || !items.length || demasiadas || !tipo || !String(tipo.prompt).trim()} onClick={generar}>{corriendo ? "Preparando…" : (md ? "↻ Volver a generar" : "✨ Generar informe")}</V2.Boton>
           </div>}
-        {tipo && tipo.cliente && clientesSel.length > 0 && clientesSel.indexOf(tipo.cliente) < 0 &&
-          <V2.Aviso tipo="alerta">Este tipo de informe es de {tipo.cliente} y las llamadas tildadas son de {datos.cliente}.</V2.Aviso>}
+        {tipo && <details>
+          <summary style={{ cursor: "pointer", fontSize: 12.5, color: V2.C.info, fontWeight: 600 }}>Ver el prompt de “{tipo.nombre}”</summary>
+          <div className="v2-sub" style={{ whiteSpace: "pre-line", marginTop: 6, fontSize: 12.5, lineHeight: 1.5 }}>{tipo.prompt}</div>
+        </details>}
+        {tipo && tipo.cliente && listaCli.length > 0 && listaCli.indexOf(tipo.cliente) < 0 &&
+          <V2.Aviso tipo="alerta">Este tipo de informe es de {tipo.cliente} y las llamadas tildadas son de {listaCli.join(", ")}.</V2.Aviso>}
         {tipo && !String(tipo.prompt).trim() && <V2.Aviso tipo="alerta">Este tipo de informe no tiene prompt: completalo en Configuración.</V2.Aviso>}
-        {corriendo && <V2.Cargando texto={"La IA está redactando el informe con " + items.length + " llamada" + (items.length === 1 ? "" : "s") + "… puede tardar hasta un par de minutos."} />}
+        {fase && <div>
+          <V2.Cargando texto={fase.texto + (fase.total ? " (" + fase.hechos + "/" + fase.total + ")…" : "")} />
+          {fase.total > 0 && <div style={{ height: 6, background: "#e6ece6", borderRadius: 3, overflow: "hidden" }}><div style={{ width: pct + "%", height: "100%", background: V2.C.green }} /></div>}
+        </div>}
         {err && <V2.Aviso tipo="error" onCerrar={function () { setErr(""); }}>{err}</V2.Aviso>}
+        {fallidas.length > 0 && !corriendo && <V2.Aviso tipo="alerta">
+          {fallidas.length} llamada{fallidas.length === 1 ? "" : "s"} no se pudo transcribir y no entra{fallidas.length === 1 ? "" : "n"} en el informe:{" "}
+          {fallidas.slice(0, 6).map(function (x) { return (x.f.idLlamada || x.f.grabacion) + " (" + x.motivo + ")"; }).join(" · ")}{fallidas.length > 6 ? "…" : ""}
+        </V2.Aviso>}
         {aviso && <V2.Aviso tipo="info" onCerrar={function () { setAviso(""); }}>{aviso}</V2.Aviso>}
         {md && !corriendo && <div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
@@ -264,8 +314,8 @@
         </div>
         <label htmlFor="inf-prompt" style={etq}>Prompt del informe</label>
         <div className="v2-sub" style={{ marginBottom: 6, lineHeight: 1.5 }}>
-          Qué tiene que tener el informe: secciones, tablas, foco y tono. La IA recibe además, ya calculados, la cantidad de llamadas, el % de cumplimiento promedio,
-          la distribución por calificación, el cumplimiento de cada atributo y por gestor, y el análisis de cada llamada (sin datos del deudor).
+          Qué tiene que analizar en cada llamada y qué tiene que tener el informe: criterios, secciones, tablas, foco y tono. Al generarlo desde Buscar y analizar,
+          la IA recibe la transcripción de cada llamada tildada (y su análisis, si ya estaba analizada), la analiza según este prompt y redacta el informe.
           {!t && <span> Arranca con un ejemplo: adaptalo.</span>}
         </div>
         <textarea id="inf-prompt" value={prompt} rows={12} onChange={function (e) { setPrompt(e.target.value); setErr(""); }}
@@ -302,8 +352,8 @@
       {tipos.error && <V2.Aviso tipo="error">{tipos.error}</V2.Aviso>}
       {msg && <V2.Aviso tipo={msg.tipo} onCerrar={function () { setMsg(null); }}>{msg.texto}</V2.Aviso>}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <span className="v2-sub" style={{ maxWidth: 760, lineHeight: 1.5 }}><b className="v2-num">{lista.length}</b> tipo{lista.length === 1 ? "" : "s"} de informe · En <b>Buscar y analizar</b>, tildá llamadas analizadas
-          y tocá <b>“Informe para el cliente”</b>: elegís uno de estos, la IA lo redacta con su prompt y lo descargás en Word para mandarlo. Tocá una fila para editarla.</span>
+        <span className="v2-sub" style={{ maxWidth: 760, lineHeight: 1.5 }}><b className="v2-num">{lista.length}</b> tipo{lista.length === 1 ? "" : "s"} de informe · En <b>Buscar y analizar</b>,
+          tildá llamadas (analizadas o no) y tocá <b>“Informe para el cliente”</b>: elegís uno de estos, la IA analiza cada llamada según su prompt, redacta el informe y lo descargás en Word para mandarlo. Tocá una fila para editarla.</span>
         {V2.puede("metodos") && <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setMsg(null); setEditando({ tipo: null }); }}>+ Nuevo informe</V2.Boton></span>}
       </div>
       <div className="v2-tabla-caja">

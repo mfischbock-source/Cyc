@@ -488,7 +488,7 @@
       <span className="v2-cuenta">{n} tildada{n === 1 ? "" : "s"}</span>
       {V2.puede("analizar") && n > 0 && <V2.Boton disabled={props.colaActiva} onClick={props.onPedirAnalizar}>Analizar {n}…</V2.Boton>}
       {n > 0 && V2.puede("descargar") && V2.ModalListado && <V2.Boton tipo="secundario" onClick={props.onListado} title="Carpeta en Google Drive con las grabaciones + Google Sheet con el listado (o un .zip)">Listado de auditoría ({props.analizadasSel})…</V2.Boton>}
-      {n > 0 && V2.puede("analizar") && V2.ModalInforme && props.onInforme && <V2.Boton tipo="secundario" onClick={props.onInforme} title="La IA redacta un informe de auditoría con las tildadas analizadas, para descargar en Word y mandar al cliente">Informe para el cliente ({props.analizadasSel})…</V2.Boton>}
+      {n > 0 && V2.puede("analizar") && V2.ModalInforme && props.onInforme && <V2.Boton tipo="secundario" onClick={props.onInforme} title="La IA analiza las tildadas según el prompt del tipo de informe y redacta el informe, para descargar en Word y mandar al cliente">Informe para el cliente ({n})…</V2.Boton>}
       {n > 0 && V2.puede("analizar") && props.onGuardar && <V2.Boton tipo="secundario" onClick={props.onGuardar} title="Guarda el análisis de cada tildada en Auditorías guardadas">Guardar análisis ({props.analizadasSel})</V2.Boton>}
       {n > 0 && V2.puede("descargar") && <V2.Boton tipo="secundario" onClick={props.onDescargar} title="Baja a Descargas el audio de cada tildada y, si está analizada, su análisis (.txt)">Descargar audios y análisis ({n})</V2.Boton>}
       {n > 0 && <V2.Boton tipo="secundario" onClick={props.onDestildar}>Destildar</V2.Boton>}
@@ -1180,7 +1180,16 @@
     var onListado = function () { setListado(itemsListado()); };
     // Informe de auditoría para el cliente (10/12/2026, informes.jsx): las mismas tildadas analizadas.
     var stInforme = useState(null); var informe = stInforme[0], setInforme = stInforme[1];
-    var onInforme = function () { setInforme(itemsListado()); };
+    // 10/12/2026: el informe toma TODAS las tildadas (con o sin análisis): las que no tienen
+    // transcripción se transcriben al generar, y la IA las analiza según el prompt del informe.
+    var onInforme = function () {
+      var items = [];
+      filasTodas().forEach(function (f) {
+        if (!seleccion[f.grabacion] || f.sinGrabacion) return;
+        items.push({ f: f, r: resultadosDe(resultadosMap, f.grabacion)[0] || null });
+      });
+      setInforme({ items: items });
+    };
     // Guardar análisis → Auditorías guardadas (colección auditorias_guardadas, un doc por análisis).
     var guardarAuditorias = function (items) {
       if (!items.length) { setGuardado({ error: "Ninguna de las tildadas está analizada todavía: analizalas primero." }); return Promise.resolve(); }
@@ -1300,7 +1309,7 @@
       {cargaManual && <ModalAudioManual onCerrar={function () { setCargaManual(false); }}
         onCargados={function (nuevas) { setManuales(function (m) { return nuevas.concat(m); }); }} />}
       {modal && <ModalScore onGuardar resultado={modal.resultado} fila={modal.fila} lista={modal.lista} onElegir={function (r) { setModal(Object.assign({}, modal, { resultado: r })); }} mapaOps={mapaOps} onCerrar={function () { setModal(null); }} />}
-      {informe && V2.ModalInforme && <V2.ModalInforme items={informe.items} sinAnalisis={informe.sinAnalisis} mapaOps={mapaOps} onCerrar={function () { setInforme(null); }} />}
+      {informe && V2.ModalInforme && <V2.ModalInforme items={informe.items} mapaOps={mapaOps} obtenerTranscripcion={obtenerTranscripcion} onCerrar={function () { setInforme(null); }} />}
       {listado && V2.ModalListado && <V2.ModalListado items={listado.items} sinAnalisis={listado.sinAnalisis} mapaOps={mapaOps} onCerrar={function () { setListado(null); }} />}
       {elegir && <ModalElegirAnalisis filas={elegir} parametros={par.lista} resolver={resolverMetodo}
         eleccion={eleccionEfectiva}
