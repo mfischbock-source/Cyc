@@ -120,6 +120,7 @@ $sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Arge
     . "Los conteos, promedios y porcentajes tienen que salir de contar las llamadas analizadas.\n"
     . "- Una llamada sin transcripción o que no es una conversación real (buzón, silencio, cortada) no se evalúa; mencionala solo donde la consigna lo permita.\n"
     . "- No incluyas datos personales de deudores (nombres, DNI, teléfonos, direcciones). Los nombres de los gestores sí.\n"
+    . "- ENCABEZADO: el informe ya sale con un membrete de DASA (logo, cliente, período, cantidad de llamadas y fecha de emisión): no repitas esos datos en un encabezado; empezá con el título (#) que pida la consigna.\n"
     . "- Formato: Markdown simple, sin bloques de código: títulos con # y ##, listas con -, negritas con ** y tablas con |. "
     . "Devolvé solo el informe, sin comentarios antes ni después.";
 $texto = "Tipo de informe: " . ($nombre !== '' ? $nombre : 'Informe de auditoría') . "\n"
