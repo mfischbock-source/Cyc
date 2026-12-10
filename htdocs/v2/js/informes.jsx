@@ -22,10 +22,11 @@
     + "El informe tiene que tener:\n"
     + "1. Resumen ejecutivo (3 o 4 líneas): cantidad de llamadas auditadas, % de cumplimiento general y conclusión.\n"
     + "2. Cumplimiento por punto evaluado: tabla con cada punto, cuántas llamadas lo cumplen y el %; destacá los más bajos.\n"
-    + "3. Resultado por llamada: tabla con fecha, tipificación, % de cumplimiento y observación breve.\n"
-    + "4. Hallazgos principales: fortalezas y oportunidades de mejora, con ejemplos concretos de las llamadas (sin datos del deudor).\n"
+    + "3. Calificación por gestor: grilla con una fila por gestor (Gestor · Llamadas auditadas · % de cumplimiento · Calificación · Audios · Análisis); "
+    + "en Audios, el botón para descargar cada uno de sus audios, y en Análisis, el botón para descargar el análisis de cada uno.\n"
+    + "4. Hallazgos principales: fortalezas y oportunidades de mejora (sin datos del deudor).\n"
     + "5. Plan de acción: qué va a hacer DASA (capacitación, monitoreo, feedback a gestores).\n"
-    + "Tono profesional y positivo, sin nombres de gestores.";
+    + "Tono profesional y positivo.";
 
   function nuevoId() { return "inf" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function normalizarTipos(d) {
@@ -94,14 +95,15 @@
   function linkDescarga(id) { return "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(id); }
   function botonesDrive(drive) {
     return {
-      audio: function (n) { var x = drive.links[n]; return x && x.audioId ? botonLink(x.audioVer, "▶ Escuchar") + botonLink(linkDescarga(x.audioId), "⬇ Descargar audio") : "Audio de la llamada " + n + " (no disponible)"; },
-      analisis: function (n) { var x = drive.links[n]; return x && x.analisisVer ? botonLink(x.analisisVer, "📄 Ver análisis") + botonLink(x.analisisDescarga, "⬇ Descargar análisis") : "Análisis de la llamada " + n + " (no disponible)"; }
+      // 10/12/2026: solo botones de descarga (el audio y el análisis se ven al descargarlos).
+      audio: function (n) { var x = drive.links[n]; return x && x.audioId ? botonLink(linkDescarga(x.audioId), "⬇ Audio " + n) : "(audio " + n + " no disponible)"; },
+      analisis: function (n) { var x = drive.links[n]; return x && x.analisisDescarga ? botonLink(x.analisisDescarga, "⬇ Análisis " + n) : "(análisis " + n + " no disponible)"; }
     };
   }
   var CSS_INFORME = ".v2i-doc{font-size:13.5px;line-height:1.55;color:#1d2a1f}.v2i-doc h1{font-size:20px;margin:6px 0 10px}.v2i-doc h2{font-size:16px;margin:16px 0 6px}"
     + ".v2i-doc h3,.v2i-doc h4{font-size:14px;margin:12px 0 4px}.v2i-doc p{margin:6px 0}.v2i-doc ul,.v2i-doc ol{margin:6px 0 6px 22px;padding:0}"
     + ".v2i-doc table{border-collapse:collapse;margin:8px 0;font-size:12.5px}.v2i-doc th,.v2i-doc td{border:1px solid #cfd8cf;padding:4px 8px;text-align:left}.v2i-doc th{background:#eef3ee}"
-    + ".v2i-doc audio{width:230px;height:32px;vertical-align:middle}.v2i-an summary{cursor:pointer;color:#437540;font-weight:600}.v2i-an>div{background:#f7faf6;border-radius:6px;padding:4px 10px;margin-top:4px}";
+    + ".v2i-doc audio{width:230px;height:32px;vertical-align:middle}.v2i-doc .v2i-btn{display:inline-block;padding:3px 10px;margin:2px 4px 2px 0;border-radius:5px;background:#437540;color:#fff;text-decoration:none;font-size:12px;font-weight:700;white-space:nowrap}.v2i-doc .v2i-btn:hover{background:#2f5d2c}";
 
   function nombreSeguro(t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 90) || "informe"; }
   function bajar(blob, nombre) {
@@ -113,7 +115,7 @@
     var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>"
       + "<head><meta charset='utf-8'><title>" + esc(titulo) + "</title><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4}"
       + "h1{font-size:18pt;color:#2f5d2c}h2{font-size:14pt;color:#2f5d2c}h3{font-size:12pt}table{border-collapse:collapse}th,td{border:1px solid #999;padding:4px 8px}th{background:#e8f0e6}</style></head><body>"
-      + V2.mdAHtml(md, drive ? botonesDrive(drive) : { audio: function (n) { return "🔊 Audio de la llamada " + n + " (va en el .zip o en Drive)"; }, analisis: function (n) { return "📄 Análisis de la llamada " + n + " (va en el .zip o en Drive)"; } }) + "</body></html>";
+      + V2.mdAHtml(md, drive ? botonesDrive(drive) : { audio: function (n) { return "[Audio " + n + "]"; }, analisis: function (n) { return "[Análisis " + n + "]"; } }) + "</body></html>";
     bajar(new Blob(["﻿", html], { type: "application/msword" }), nombreSeguro(titulo) + ".doc");
   }
   function audiosUsados(md) {
@@ -163,17 +165,17 @@
       var nAn = {};
       Object.keys(analisis || {}).forEach(function (k) { var n = parseInt(k, 10); if (!analisis[k]) return; nAn[n] = "analisis/llamada-" + n + ".html"; zip.file(nAn[n], htmlAnalisis(n, usadas[n - 1], analisis[k], titulo)); });
       var cuerpo = V2.mdAHtml(md, { audio: function (n) {
-        if (!nombres[n]) return "<span class='sin'>Audio de la llamada " + n + " no disponible</span>";
-        return "<span class='aud'><audio controls preload='none' src='" + esc(nombres[n]) + "'></audio> <a href='" + esc(nombres[n]) + "' download>descargar</a></span>";
+        if (!nombres[n]) return "<span class='sin'>(audio " + n + " no disponible)</span>";
+        return "<a class='btn' href='" + esc(nombres[n]) + "' download>⬇ Audio " + n + "</a>";
       }, analisis: function (n) {
-        return nAn[n] ? "<a class='btn' href='" + esc(nAn[n]) + "' target='_blank'>📄 Ver análisis</a>" : "<span class='sin'>Análisis de la llamada " + n + " no disponible</span>";
+        return nAn[n] ? "<a class='btn' href='" + esc(nAn[n]) + "' download>⬇ Análisis " + n + "</a>" : "<span class='sin'>(análisis " + n + " no disponible)</span>";
       } });
       var html = "<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + esc(titulo) + "</title><style>"
         + "body{font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1d2a1f;max-width:1100px;margin:24px auto;padding:0 18px;line-height:1.5;font-size:15px}"
         + "header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #437540;padding-bottom:12px;margin-bottom:18px}header img{height:44px}"
         + "h1{font-size:26px;color:#2f5d2c;margin:8px 0}h2{font-size:20px;color:#2f5d2c;margin:24px 0 8px}h3{font-size:16px;margin:16px 0 6px}"
         + "table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px}th,td{border:1px solid #c9d4c9;padding:6px 9px;text-align:left;vertical-align:top}th{background:#e8f0e6}"
-        + "tr:nth-child(even) td{background:#fafcfa}.btn{display:inline-block;padding:3px 10px;border-radius:5px;background:#437540;color:#fff;text-decoration:none;font-size:12px;font-weight:bold}audio{width:240px;height:34px;vertical-align:middle}.aud a{font-size:12px;color:#437540}.sin{color:#999;font-size:13px}"
+        + "tr:nth-child(even) td{background:#fafcfa}.btn{display:inline-block;margin:2px 4px 2px 0;white-space:nowrap;padding:3px 10px;border-radius:5px;background:#437540;color:#fff;text-decoration:none;font-size:12px;font-weight:bold}audio{width:240px;height:34px;vertical-align:middle}.aud a{font-size:12px;color:#437540}.sin{color:#999;font-size:13px}"
         + "footer{margin-top:30px;border-top:1px solid #ddd;padding-top:8px;font-size:12px;color:#888}@media print{audio,.aud a{display:none}}</style></head><body>"
         + "<header>" + (conLogo ? "<img src='logo-dasa.png' alt='DASA'>" : "") + "<div style='color:#666;font-size:13px'>" + esc(titulo) + "</div></header>"
         + cuerpo + "<footer>Informe generado por DASA · " + V2.hoy().split("-").reverse().join("/") + "</footer></body></html>";
@@ -357,11 +359,19 @@
     };
     var audioPrevia = function (n) {
       var it = usadas[n - 1];
-      return it ? "<audio controls preload='none' src='" + esc(V2.urlAudio(it.f.grabacion)) + "' title='Llamada " + n + "'></audio>" : "🔊 Audio de la llamada " + n;
+      return it ? "<a class='v2i-btn' href='" + esc(V2.urlAudio(it.f.grabacion)) + "' download='" + esc("llamada-" + n + (it.f.idLlamada ? "_" + nombreSeguro(it.f.idLlamada) : "")) + "' title='Llamada " + n + (it.f.idLlamada ? " · ID " + esc(it.f.idLlamada) : "") + "'>⬇ Audio " + n + "</a>" : "(audio " + n + ")";
     };
     var analisisPrevia = function (n) {
       var t = analisis[n];
-      return t ? "<details class='v2i-an'><summary>📄 Análisis de la llamada " + n + "</summary><div>" + V2.mdAHtml(t) + "</div></details>" : "📄 Análisis de la llamada " + n;
+      return t ? "<a class='v2i-btn' href='#' data-analisis='" + n + "'>⬇ Análisis " + n + "</a>" : "(análisis " + n + ")";
+    };
+    // Los botones "⬇ Análisis N" de la vista (sin Drive) bajan el análisis de esa llamada como .html.
+    var clickVista = function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a[data-analisis]") : null;
+      if (!a) return;
+      e.preventDefault();
+      var n = parseInt(a.getAttribute("data-analisis"), 10);
+      bajar(new Blob([htmlAnalisis(n, usadas[n - 1], analisis[n], titulo)], { type: "text/html" }), "llamada-" + n + "_analisis.html");
     };
     var subirDrive = function () {
       setAviso(""); setErr("");
@@ -449,7 +459,7 @@
             ? <textarea value={md} onChange={function (e) { setMd(e.target.value); }} rows={22} aria-label="Texto del informe"
                 style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.5 })} />
             : <div className="v2i-doc" style={{ border: "1px solid var(--linea)", borderRadius: 8, padding: "14px 18px", maxHeight: "55vh", overflowY: "auto", background: "#fff" }}
-                dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md, drive ? { audio: function (n) { return audioPrevia(n) + " " + botonesDrive(drive).audio(n); }, analisis: botonesDrive(drive).analisis } : { audio: audioPrevia, analisis: analisisPrevia }) }} />}
+                onClick={clickVista} dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md, drive ? botonesDrive(drive) : { audio: audioPrevia, analisis: analisisPrevia }) }} />}
           {nAnalisis > 0 && md.search(RE_ANALISIS) < 0 && <div className="v2-sub" style={{ marginTop: 6 }}>El prompt no pide botones de análisis en el informe: igual se sube el análisis de cada llamada a Drive (carpeta Análisis).</div>}
         </div>}
       </div>
@@ -500,7 +510,7 @@
           Qué tiene que analizar en cada llamada y qué tiene que tener el informe: criterios, secciones, tablas, foco y tono. Al generarlo desde Buscar y analizar,
           la IA recibe la transcripción de cada llamada tildada (y su análisis, si ya estaba analizada), la analiza según este prompt y redacta el informe.
           La IA respeta lo que pidas: título, grillas (por ejemplo, la calificación de cada gestor), el análisis de cada audio y, si pedís <b>el audio de cada llamada</b>,
-          el informe trae botones para escucharlo y descargarlo; si pedís <b>un botón con el análisis de cada audio</b>, trae el botón al análisis de esa llamada.
+          el informe trae un botón para descargarlo; si pedís <b>el análisis de cada audio</b>, un botón para descargar ese análisis (en una grilla por gestor van los botones de todas sus llamadas).
           Con “☁ Subir a Google Drive” los audios y el análisis de cada llamada quedan en una carpeta de Drive y los botones llevan ahí.
           {!t && <span> Arranca con un ejemplo: adaptalo.</span>}
         </div>
