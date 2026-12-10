@@ -18,7 +18,8 @@
  * }
  * 10/12/2026 (2ª versión): la IA ANALIZA cada llamada (su transcripción) según el prompt del tipo de
  * informe y redacta el informe; las que ya tenían análisis en la plataforma lo mandan como apoyo.
- * Devuelve {ok, informe: "texto en Markdown simple", modelo}. No guarda nada.
+ * Devuelve {ok, informe: "texto en Markdown simple", analisis: {"N": "análisis de la llamada N"}, modelo}. No guarda nada.
+ * Marcadores en el informe: [[audio:N]] y [[analisis:N]] (el navegador los cambia por botones a Google Drive).
  * Modelo: INFORME_MODELO de config.php o, si no está, claude-sonnet-4-5.
  * Pide sesión (cyc_requerir('usuario'), igual que analizar.php). Clave ANTHROPIC_API_KEY de config.php.
  */
@@ -39,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 require_once __DIR__ . '/cyc_auth.php';   // sesión de Firebase (cookie cyc_sesion)
 cyc_requerir('usuario');
-@set_time_limit(330);
+@set_time_limit(360);
 
 function ia_fallar(int $code, string $msg): void {
     http_response_code($code);
@@ -89,6 +90,7 @@ foreach ($llamadas as $i => $l) {
 // 10/12/2026 (3ª versión): el prompt del tipo de informe es LA consigna. Va en el system prompt (lo que más
 // pesa) y se repite al final del mensaje; las reglas de DASA solo agregan lo que el prompt no diga
 // (audios con [[audio:N]], no inventar, sin datos del deudor) y no imponen ninguna estructura propia.
+const IA_SEPARADOR = '<<<ANALISIS_POR_LLAMADA>>>';
 $sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Argentina. Vas a auditar llamadas y redactar un informe "
     . "para enviar al CLIENTE (la empresa que contrata la cobranza), en español rioplatense, profesional y claro.\n\n"
     . "LA CONSIGNA es el prompt del tipo de informe que está entre <consigna> y </consigna>. Es la instrucción principal y manda sobre todo lo demás:\n"
@@ -101,9 +103,15 @@ $sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Arge
     . "- Si la consigna no indica una escala de calificación, usá 'escalaDeCalificacion' de los datos generales.\n\n"
     . "<consigna>\n" . $prompt . "\n</consigna>\n\n"
     . "REGLAS DE DASA (además de la consigna):\n"
-    . "- AUDIOS: cada llamada tiene un número (Llamada N). Donde la consigna pida el audio, la grabación, un botón o un link para escucharla, "
-    . "escribí exactamente el marcador [[audio:N]] (por ejemplo en una columna 'Audio' de una tabla, o junto al análisis de esa llamada): "
-    . "la plataforma lo reemplaza por un botón para escucharla. No escribas links, rutas ni nombres de archivo. Si la consigna no pide audios, no pongas marcadores.\n"
+    . "- AUDIOS: cada llamada tiene un número (Llamada N). Donde la consigna pida el audio, la grabación o un botón/link para escucharla o descargarla, "
+    . "escribí exactamente el marcador [[audio:N]] (por ejemplo en una columna 'Audio' de una tabla, o junto al análisis de esa llamada). "
+    . "Donde pida un botón/link para descargar o ver el análisis de esa llamada, escribí exactamente [[analisis:N]]. "
+    . "La plataforma reemplaza cada marcador por un botón que lleva al archivo guardado en Google Drive. No escribas links, rutas ni nombres de archivo. "
+    . "Si la consigna no pide audios ni análisis descargables, no pongas marcadores.\n"
+    . "- ANÁLISIS DE CADA LLAMADA (además del informe): después del informe escribí una línea que diga exactamente " . IA_SEPARADOR . " y, a continuación, "
+    . "el análisis completo de CADA llamada según la consigna (criterios evaluados con cumple/no cumple y por qué, calificación y observaciones), "
+    . "cada uno empezando con una línea que diga exactamente [[llamada:N]]. Ese análisis se guarda como un documento aparte por llamada (es el que descarga el botón [[analisis:N]]); "
+    . "no lo resumas ni lo repitas dentro del informe salvo que la consigna lo pida.\n"
     . "- Basate SOLO en las transcripciones y los datos que se te pasan: no inventes cifras, nombres, montos ni hechos. "
     . "Los conteos, promedios y porcentajes tienen que salir de contar las llamadas analizadas.\n"
     . "- Una llamada sin transcripción o que no es una conversación real (buzón, silencio, cortada) no se evalúa; mencionala solo donde la consigna lo permita.\n"
@@ -133,7 +141,7 @@ curl_setopt_array($ch, [
     CURLOPT_POST           => true,
     CURLOPT_HTTPHEADER     => ['content-type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
     CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
-    CURLOPT_TIMEOUT        => 300,
+    CURLOPT_TIMEOUT        => 330,
     CURLOPT_SSL_VERIFYPEER => true,
 ]);
 $resp = curl_exec($ch); $http = curl_getinfo($ch, CURLINFO_HTTP_CODE); $cerr = curl_error($ch);
@@ -142,7 +150,19 @@ $data = json_decode((string) $resp, true);
 if ($http < 200 || $http >= 300 || isset($data['error'])) ia_fallar($http ?: 500, 'IA: ' . ($data['error']['message'] ?? ('HTTP ' . $http)));
 $out = '';
 foreach (($data['content'] ?? []) as $b) { if (($b['type'] ?? '') === 'text') $out .= $b['text']; }
+// El análisis de cada llamada viene después de IA_SEPARADOR, cada uno detrás de [[llamada:N]].
+$analisis = [];
+$pos = strpos($out, IA_SEPARADOR);
+if ($pos !== false) {
+    $resto = substr($out, $pos + strlen(IA_SEPARADOR));
+    $out   = substr($out, 0, $pos);
+    $partes = preg_split('/^\s*\[\[\s*llamada\s*:\s*(\d+)\s*\]\]\s*$/mi', $resto, -1, PREG_SPLIT_DELIM_CAPTURE);
+    for ($k = 1; $k + 1 < count($partes); $k += 2) {
+        $txt = trim(preg_replace('/^```(?:markdown|md)?\s*|\s*```$/i', '', trim($partes[$k + 1])));
+        if ($txt !== '') $analisis[(string) (int) $partes[$k]] = $txt;
+    }
+}
 $out = trim(preg_replace('/^```(?:markdown|md)?\s*|\s*```$/i', '', trim($out)));
 if ($out === '') ia_fallar(502, 'La IA no devolvió el informe. Probá de nuevo.');
 
-echo json_encode(['ok' => true, 'informe' => $out, 'modelo' => $payload['model'], 'cortado' => ($data['stop_reason'] ?? '') === 'max_tokens'], JSON_UNESCAPED_UNICODE);
+echo json_encode(['ok' => true, 'informe' => $out, 'analisis' => (object) $analisis, 'modelo' => $payload['model'], 'cortado' => ($data['stop_reason'] ?? '') === 'max_tokens'], JSON_UNESCAPED_UNICODE);

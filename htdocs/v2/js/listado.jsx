@@ -203,6 +203,16 @@
       });
   }
 
+  // Para el Informe para el cliente (informes.jsx, 10/12/2026): las mismas funciones de Drive.
+  // compartirConLink: "cualquiera con el link puede ver" (lo hereda todo lo que está adentro).
+  V2.drive = {
+    carpetaIdDe: carpetaIdDe, crearCarpeta: crearCarpeta, subirArchivo: subirArchivo, bajarAudio: bajarAudio,
+    compartirConLink: function (tok, id) {
+      return fetch(DRIVE + "/" + encodeURIComponent(id) + "/permissions?supportsAllDrives=true", { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8" },
+        body: JSON.stringify({ role: "reader", type: "anyone" }) }).then(driveJson);
+    }
+  };
+
   // ── Exportaciones ──────────────────────────────────────────────────────────────────────
   // items: [{r: resultado, f: fila}] · onEstado({fase, hechos, total, errores})
   function exportarDrive(tok, items, plantilla, mapaOps, titulo, onEstado) {

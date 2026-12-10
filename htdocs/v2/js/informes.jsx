@@ -7,6 +7,10 @@
 //     tipo, el navegador arma el resumen (promedio, calificaciones, atributos, gestores) y manda
 //     resumen + llamadas + prompt a ../informe_auditoria.php (Claude). El informe vuelve en Markdown
 //     simple: se ve, se puede corregir y se descarga en Word (.doc) para mandar al cliente.
+//   · 10/12/2026: la IA devuelve además el análisis de CADA llamada (d.analisis[N]). "☁ Subir a Google Drive"
+//     crea una carpeta con Audios/ y Análisis/ (un Google Doc por llamada) y el informe (Google Doc);
+//     los marcadores [[audio:N]] y [[analisis:N]] pasan a ser botones a esos archivos de Drive
+//     (en el Google Doc, en el Word y en el .zip).
 // Sintaxis: var + function(){}, SIN ?. ni ??  (Babel 7.24.7 en el navegador).
 // ═══════════════════════════════════════════════════════════════════════════════════════
 (function () {
@@ -26,7 +30,7 @@
   function nuevoId() { return "inf" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function normalizarTipos(d) {
     return ((d && d.tipos) || []).filter(function (t) { return t && t.id; }).map(function (t) {
-      return { id: t.id, nombre: t.nombre || "", cliente: t.cliente || "", prompt: t.prompt || "", actualizadoPor: t.actualizadoPor || "", actualizadoEn: t.actualizadoEn || "" };
+      return { id: t.id, nombre: t.nombre || "", cliente: t.cliente || "", prompt: t.prompt || "", carpetaDrive: t.carpetaDrive || "", actualizadoPor: t.actualizadoPor || "", actualizadoEn: t.actualizadoEn || "" };
     });
   }
   function refDoc() { return V2.db.collection(V2.config.col.listado || "configuracion").doc(DOC); }
@@ -56,6 +60,7 @@
   function celdas(l) { return l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); }); }
   // opts.audio(n) → HTML que reemplaza al marcador [[audio:N]] (lo pone la IA donde el prompt pide el audio).
   var RE_AUDIO = /\[\[\s*audio\s*:\s*(\d+)\s*\]\]/gi;
+  var RE_ANALISIS = /\[\[\s*an[aá]lisis\s*:\s*(\d+)\s*\]\]/gi;
   V2.mdAHtml = function (md, opts) {
     var ls = String(md || "").replace(/\r/g, "").split("\n"), out = [], i = 0, lista = null;
     var cerrarLista = function () { if (lista) { out.push("</" + lista + ">"); lista = null; } };
@@ -79,13 +84,24 @@
     }
     cerrarLista();
     var html = out.join("\n");
-    var fa = opts && opts.audio;
-    return html.replace(RE_AUDIO, function (m, n) { return fa ? fa(parseInt(n, 10)) : "🔊 Audio de la llamada " + n; });
+    var fa = opts && opts.audio, fn = opts && opts.analisis;
+    return html.replace(RE_AUDIO, function (m, n) { return fa ? fa(parseInt(n, 10)) : "🔊 Audio de la llamada " + n; })
+      .replace(RE_ANALISIS, function (m, n) { return fn ? fn(parseInt(n, 10)) : "📄 Análisis de la llamada " + n; });
   };
+  // Botones a Google Drive (links reales): los usa el Google Doc, el Word, el .zip y la vista previa.
+  var EST_BOTON = "display:inline-block;padding:3px 10px;margin:2px 4px 2px 0;border-radius:5px;background:#437540;color:#ffffff;text-decoration:none;font-size:12px;font-weight:bold;white-space:nowrap";
+  function botonLink(url, texto) { return "<a href='" + esc(url) + "' target='_blank' rel='noopener' style='" + EST_BOTON + "'>" + esc(texto) + "</a>"; }
+  function linkDescarga(id) { return "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(id); }
+  function botonesDrive(drive) {
+    return {
+      audio: function (n) { var x = drive.links[n]; return x && x.audioId ? botonLink(x.audioVer, "▶ Escuchar") + botonLink(linkDescarga(x.audioId), "⬇ Descargar audio") : "Audio de la llamada " + n + " (no disponible)"; },
+      analisis: function (n) { var x = drive.links[n]; return x && x.analisisVer ? botonLink(x.analisisVer, "📄 Ver análisis") + botonLink(x.analisisDescarga, "⬇ Descargar análisis") : "Análisis de la llamada " + n + " (no disponible)"; }
+    };
+  }
   var CSS_INFORME = ".v2i-doc{font-size:13.5px;line-height:1.55;color:#1d2a1f}.v2i-doc h1{font-size:20px;margin:6px 0 10px}.v2i-doc h2{font-size:16px;margin:16px 0 6px}"
     + ".v2i-doc h3,.v2i-doc h4{font-size:14px;margin:12px 0 4px}.v2i-doc p{margin:6px 0}.v2i-doc ul,.v2i-doc ol{margin:6px 0 6px 22px;padding:0}"
     + ".v2i-doc table{border-collapse:collapse;margin:8px 0;font-size:12.5px}.v2i-doc th,.v2i-doc td{border:1px solid #cfd8cf;padding:4px 8px;text-align:left}.v2i-doc th{background:#eef3ee}"
-    + ".v2i-doc audio{width:230px;height:32px;vertical-align:middle}";
+    + ".v2i-doc audio{width:230px;height:32px;vertical-align:middle}.v2i-an summary{cursor:pointer;color:#437540;font-weight:600}.v2i-an>div{background:#f7faf6;border-radius:6px;padding:4px 10px;margin-top:4px}";
 
   function nombreSeguro(t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 90) || "informe"; }
   function bajar(blob, nombre) {
@@ -93,11 +109,11 @@
     a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
-  function descargarWord(md, titulo) {
+  function descargarWord(md, titulo, drive) {
     var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>"
       + "<head><meta charset='utf-8'><title>" + esc(titulo) + "</title><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4}"
       + "h1{font-size:18pt;color:#2f5d2c}h2{font-size:14pt;color:#2f5d2c}h3{font-size:12pt}table{border-collapse:collapse}th,td{border:1px solid #999;padding:4px 8px}th{background:#e8f0e6}</style></head><body>"
-      + V2.mdAHtml(md, { audio: function (n) { return "🔊 Audio de la llamada " + n + " (va en el .zip del informe)"; } }) + "</body></html>";
+      + V2.mdAHtml(md, drive ? botonesDrive(drive) : { audio: function (n) { return "🔊 Audio de la llamada " + n + " (va en el .zip o en Drive)"; }, analisis: function (n) { return "📄 Análisis de la llamada " + n + " (va en el .zip o en Drive)"; } }) + "</body></html>";
     bajar(new Blob(["﻿", html], { type: "application/msword" }), nombreSeguro(titulo) + ".doc");
   }
   function audiosUsados(md) {
@@ -113,7 +129,15 @@
   }
   // Informe para mandar al cliente: .zip con informe.html (con reproductor en cada [[audio:N]]),
   // la carpeta audios/ con las grabaciones que menciona y el logo. Se abre con doble clic, sin internet.
-  function descargarZip(md, titulo, usadas, setProg) {
+  function htmlAnalisis(n, it, texto, titulo) {
+    var f = (it && it.f) || {};
+    return "<!doctype html><html lang='es'><head><meta charset='utf-8'><title>Llamada " + n + " - análisis</title><style>body{font-family:Calibri,Segoe UI,Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 18px;line-height:1.5;color:#1d2a1f}"
+      + "h1{font-size:20px;color:#2f5d2c}table{border-collapse:collapse}th,td{border:1px solid #c9d4c9;padding:4px 8px;text-align:left}th{background:#e8f0e6}</style></head><body>"
+      + "<h1>Llamada " + n + " · análisis</h1><p style='color:#666;font-size:13px'>" + esc(titulo) + "<br>"
+      + esc([f.idLlamada ? "ID " + f.idLlamada : "", V2.fmtFecha(String(f.inicio || "").slice(0, 10)), f.tipif, V2.fmtDur(f.durSeg)].filter(Boolean).join(" · ")) + "</p>"
+      + V2.mdAHtml(texto || "") + "</body></html>";
+  }
+  function descargarZip(md, titulo, usadas, setProg, analisis) {
     if (typeof JSZip === "undefined") return Promise.reject(new Error("No se cargó la librería del .zip: recargá la página."));
     var zip = new JSZip(), nums = audiosUsados(md), nombres = {}, faltan = [], hechos = 0;
     setProg({ hechos: 0, total: nums.length });
@@ -136,22 +160,71 @@
     });
     return Promise.all([cadena, logo]).then(function (res) {
       var conLogo = res[1];
+      var nAn = {};
+      Object.keys(analisis || {}).forEach(function (k) { var n = parseInt(k, 10); if (!analisis[k]) return; nAn[n] = "analisis/llamada-" + n + ".html"; zip.file(nAn[n], htmlAnalisis(n, usadas[n - 1], analisis[k], titulo)); });
       var cuerpo = V2.mdAHtml(md, { audio: function (n) {
         if (!nombres[n]) return "<span class='sin'>Audio de la llamada " + n + " no disponible</span>";
         return "<span class='aud'><audio controls preload='none' src='" + esc(nombres[n]) + "'></audio> <a href='" + esc(nombres[n]) + "' download>descargar</a></span>";
+      }, analisis: function (n) {
+        return nAn[n] ? "<a class='btn' href='" + esc(nAn[n]) + "' target='_blank'>📄 Ver análisis</a>" : "<span class='sin'>Análisis de la llamada " + n + " no disponible</span>";
       } });
       var html = "<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + esc(titulo) + "</title><style>"
         + "body{font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1d2a1f;max-width:1100px;margin:24px auto;padding:0 18px;line-height:1.5;font-size:15px}"
         + "header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #437540;padding-bottom:12px;margin-bottom:18px}header img{height:44px}"
         + "h1{font-size:26px;color:#2f5d2c;margin:8px 0}h2{font-size:20px;color:#2f5d2c;margin:24px 0 8px}h3{font-size:16px;margin:16px 0 6px}"
         + "table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px}th,td{border:1px solid #c9d4c9;padding:6px 9px;text-align:left;vertical-align:top}th{background:#e8f0e6}"
-        + "tr:nth-child(even) td{background:#fafcfa}audio{width:240px;height:34px;vertical-align:middle}.aud a{font-size:12px;color:#437540}.sin{color:#999;font-size:13px}"
+        + "tr:nth-child(even) td{background:#fafcfa}.btn{display:inline-block;padding:3px 10px;border-radius:5px;background:#437540;color:#fff;text-decoration:none;font-size:12px;font-weight:bold}audio{width:240px;height:34px;vertical-align:middle}.aud a{font-size:12px;color:#437540}.sin{color:#999;font-size:13px}"
         + "footer{margin-top:30px;border-top:1px solid #ddd;padding-top:8px;font-size:12px;color:#888}@media print{audio,.aud a{display:none}}</style></head><body>"
         + "<header>" + (conLogo ? "<img src='logo-dasa.png' alt='DASA'>" : "") + "<div style='color:#666;font-size:13px'>" + esc(titulo) + "</div></header>"
         + cuerpo + "<footer>Informe generado por DASA · " + V2.hoy().split("-").reverse().join("/") + "</footer></body></html>";
       zip.file("informe.html", html);
-      zip.file("LEEME.txt", "Abrí informe.html (doble clic). Los audios están en la carpeta audios/ y se escuchan desde el informe.\r\nNo separes informe.html de la carpeta audios.\r\n");
+      zip.file("LEEME.txt", "Abrí informe.html (doble clic). Los audios están en la carpeta audios/ y el análisis de cada llamada en analisis/; se abren desde el informe.\r\nNo separes informe.html de esas carpetas.\r\n");
       return zip.generateAsync({ type: "blob" }).then(function (b) { bajar(b, nombreSeguro(titulo) + ".zip"); return { audios: Object.keys(nombres).length, faltan: faltan }; });
+    });
+  }
+
+  // ── Google Drive: carpeta con Audios/ + Análisis/ (un Google Doc por llamada) + el informe ─────
+  // Usa las funciones de Drive de listado.jsx (V2.drive) y el token de V2.tokenGoogleDrive (pedido en el click).
+  function subirADrive(tok, md, titulo, usadas, analisis, carpetaPadre, compartir, setProg) {
+    var D = V2.drive;
+    if (!D) return Promise.reject(new Error("No se cargó la parte de Google Drive: recargá la página."));
+    var links = {}, faltan = [], hechos = 0, total = usadas.length * 2 + 1;
+    var avance = function () { hechos++; setProg({ hechos: hechos, total: total }); };
+    var fatal = function (e) { var m = (e && e.message) || ""; return /venci|no está habilitada|no se encontró la carpeta/.test(m); };
+    setProg({ hechos: 0, total: total });
+    return D.crearCarpeta(tok, nombreSeguro(titulo), D.carpetaIdDe(carpetaPadre)).then(function (carpeta) {
+      var pComp = compartir ? D.compartirConLink(tok, carpeta.id).then(function () { return ""; }, function (e) { return (e && e.message) || "error"; }) : Promise.resolve("");
+      return Promise.all([pComp, D.crearCarpeta(tok, "Audios", carpeta.id), D.crearCarpeta(tok, "Análisis", carpeta.id)]).then(function (r3) {
+        var errComp = r3[0], subA = r3[1], subN = r3[2], cadena = Promise.resolve();
+        usadas.forEach(function (it, i) {
+          var n = i + 1;
+          cadena = cadena.then(function () {
+            var x = links[n] = {};
+            return D.bajarAudio(it.f.grabacion).then(function (b) {
+              return D.subirArchivo(tok, b, { name: "Llamada-" + n + (it.f.idLlamada ? "_" + nombreSeguro(it.f.idLlamada) : "") + "." + extAudio(b, it.f.grabacion), parents: [subA.id] });
+            }).then(function (a) { x.audioId = a.id; x.audioVer = a.webViewLink || ("https://drive.google.com/file/d/" + a.id + "/view"); },
+              function (e) { if (fatal(e)) throw e; faltan.push("audio de la llamada " + n + " (" + ((e && e.message) || "error") + ")"); })
+              .then(function () {
+                avance();
+                if (!analisis[n]) return;
+                var doc = new Blob([htmlAnalisis(n, it, analisis[n], titulo)], { type: "text/html" });
+                return D.subirArchivo(tok, doc, { name: "Llamada " + n + (it.f.idLlamada ? " (" + it.f.idLlamada + ")" : "") + " - análisis", mimeType: "application/vnd.google-apps.document", parents: [subN.id] })
+                  .then(function (d) { x.analisisVer = d.webViewLink || ("https://docs.google.com/document/d/" + d.id + "/edit"); x.analisisDescarga = "https://docs.google.com/document/d/" + d.id + "/export?format=pdf"; },
+                    function (e) { if (fatal(e)) throw e; faltan.push("análisis de la llamada " + n + " (" + ((e && e.message) || "error") + ")"); });
+              }).then(avance);
+          });
+        });
+        return cadena.then(function () {
+          var drive = { carpeta: carpeta.webViewLink || ("https://drive.google.com/drive/folders/" + carpeta.id), links: links };
+          var html = "<html><head><meta charset='utf-8'><title>" + esc(titulo) + "</title></head><body>" + V2.mdAHtml(md, botonesDrive(drive)) + "</body></html>";
+          return D.subirArchivo(tok, new Blob([html], { type: "text/html" }), { name: titulo, mimeType: "application/vnd.google-apps.document", parents: [carpeta.id] }).then(function (d) {
+            avance();
+            drive.informe = d.webViewLink || ("https://docs.google.com/document/d/" + d.id + "/edit");
+            drive.faltan = faltan; drive.errorCompartir = errComp; drive.compartida = compartir && !errComp;
+            return drive;
+          });
+        });
+      });
     });
   }
 
@@ -232,6 +305,10 @@
     var stAv = useState(""); var aviso = stAv[0], setAviso = stAv[1];
     var stU = useState([]); var usadas = stU[0], setUsadas = stU[1];   // llamada N del informe = usadas[N-1]
     var stZ = useState(null); var progZip = stZ[0], setProgZip = stZ[1];
+    var stAn = useState({}); var analisis = stAn[0], setAnalisis = stAn[1];   // N → análisis de la llamada N (lo escribe la IA)
+    var stDr = useState(null); var drive = stDr[0], setDrive = stDr[1];         // {carpeta, informe, links:{N:{audioId, audioVer, analisisVer, analisisDescarga}}, faltan}
+    var stPD = useState(null); var progDrive = stPD[0], setProgDrive = stPD[1];
+    var stCo = useState(true); var compartir = stCo[0], setCompartir = stCo[1];
     var corriendo = !!fase;
     var conAnalisis = items.filter(function (it) { return it.r; }).length;
     var demasiadas = items.length > MAX_LLAMADAS;
@@ -259,7 +336,7 @@
     };
     var generar = function () {
       if (!tipo || demasiadas) return;
-      setErr(""); setAviso(""); setEditando(false); setFallidas([]);
+      setErr(""); setAviso(""); setEditando(false); setFallidas([]); setDrive(null); setAnalisis({});
       transcribir().then(function (fall) {
         setFallidas(fall);
         var usar = items.map(function (it) { return { f: it.f, r: it.r, tx: cacheTx[it.f.grabacion] || (it.r && it.r.transcripcion) || "" }; })
@@ -268,8 +345,8 @@
         var datos = armarDatos(usar, props.mapaOps);
         setUsadas(usar);
         setFase({ texto: "La IA está analizando " + usar.length + " llamada" + (usar.length === 1 ? "" : "s") + " y redactando el informe… puede tardar unos minutos", hechos: 0, total: 0 });
-        return V2.api(URL_IA, { informe: { nombre: tipo.nombre, prompt: tipo.prompt }, cliente: datos.cliente, periodo: datos.periodo, resumen: datos.resumen, llamadas: datos.llamadas }, 300000)
-          .then(function (d) { setMd(d.informe || ""); if (d.cortado) setAviso("El informe salió muy largo y quedó cortado al final: revisalo o pedí menos detalle en el prompt."); });
+        return V2.api(URL_IA, { informe: { nombre: tipo.nombre, prompt: tipo.prompt }, cliente: datos.cliente, periodo: datos.periodo, resumen: datos.resumen, llamadas: datos.llamadas }, 340000)
+          .then(function (d) { setMd(d.informe || ""); setAnalisis(d.analisis && typeof d.analisis === "object" ? d.analisis : {}); if (d.cortado) setAviso("El informe salió muy largo y quedó cortado al final: revisalo o pedí menos detalle en el prompt."); });
       }).catch(function (e) { setErr((e && e.message) || "No se pudo generar el informe."); })
         .then(function () { setFase(null); });
     };
@@ -282,14 +359,30 @@
       var it = usadas[n - 1];
       return it ? "<audio controls preload='none' src='" + esc(V2.urlAudio(it.f.grabacion)) + "' title='Llamada " + n + "'></audio>" : "🔊 Audio de la llamada " + n;
     };
+    var analisisPrevia = function (n) {
+      var t = analisis[n];
+      return t ? "<details class='v2i-an'><summary>📄 Análisis de la llamada " + n + "</summary><div>" + V2.mdAHtml(t) + "</div></details>" : "📄 Análisis de la llamada " + n;
+    };
+    var subirDrive = function () {
+      setAviso(""); setErr("");
+      // El token se pide directo en el click (abre la ventana de Google la primera vez).
+      V2.tokenGoogleDrive().then(function (tok) {
+        return subirADrive(tok, md, titulo, usadas, analisis, tipo && tipo.carpetaDrive, compartir, setProgDrive);
+      }).then(function (d) {
+        setDrive(d);
+        setAviso("Listo: se subió a Google Drive." + (d.faltan.length ? " No se pudo subir: " + d.faltan.slice(0, 5).join(" · ") + (d.faltan.length > 5 ? "…" : "") + "." : "")
+          + (d.errorCompartir ? " No se pudo dejar la carpeta como “cualquiera con el link” (" + d.errorCompartir + "): compartila a mano desde Drive." : ""));
+      }, function (e) { setErr((e && e.message) || "No se pudo subir a Google Drive."); }).then(function () { setProgDrive(null); });
+    };
     var bajarZip = function () {
       setAviso(""); setErr("");
-      descargarZip(md, titulo, usadas, setProgZip).then(function (r) {
+      descargarZip(md, titulo, usadas, setProgZip, analisis).then(function (r) {
         setAviso("Se descargó el .zip" + (r.audios ? " con " + r.audios + " audio" + (r.audios === 1 ? "" : "s") : " (el informe no tiene audios)") + ". Mandalo completo al cliente: abre informe.html."
           + (r.faltan.length ? " No se encontró el audio de la" + (r.faltan.length === 1 ? " llamada " : "s llamadas ") + r.faltan.join(", ") + "." : ""));
       }, function (e) { setErr("No se pudo armar el .zip: " + ((e && e.message) || e)); }).then(function () { setProgZip(null); });
     };
     var nAudios = md ? audiosUsados(md).length : 0;
+    var nAnalisis = Object.keys(analisis).filter(function (k) { return analisis[k]; }).length;
     var pct = fase && fase.total ? Math.round(fase.hechos / fase.total * 100) : 0;
 
     return <V2.Modal titulo="Informe para el cliente" onCerrar={corriendo ? function () {} : props.onCerrar} ancho={md ? 900 : 660}>
@@ -335,17 +428,29 @@
         {aviso && <V2.Aviso tipo="info" onCerrar={function () { setAviso(""); }}>{aviso}</V2.Aviso>}
         {md && !corriendo && <div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
-            <V2.Boton disabled={!!progZip} onClick={bajarZip} title="informe.html con los reproductores de audio + carpeta audios/ (se abre con doble clic, sin internet)">{progZip ? ("Armando el .zip… " + progZip.hechos + "/" + progZip.total) : "⬇ Descargar informe con audios (.zip)"}</V2.Boton>
-            <V2.Boton tipo="secundario" onClick={function () { descargarWord(md, titulo); }} title="El Word no reproduce audios: donde va un audio queda el texto “Audio de la llamada N”">Word (.doc)</V2.Boton>
+            <V2.Boton disabled={!!progDrive || !!progZip} onClick={subirDrive} title="Crea en Google Drive una carpeta con los audios, el análisis de cada llamada (Google Doc) y el informe con botones a esos archivos">
+              {progDrive ? ("Subiendo a Drive… " + progDrive.hechos + "/" + progDrive.total) : (drive ? "☁ Volver a subir a Drive" : "☁ Subir a Google Drive")}</V2.Boton>
+            <V2.Boton tipo="secundario" disabled={!!progZip || !!progDrive} onClick={bajarZip} title="informe.html con los reproductores de audio + carpeta audios/ (se abre con doble clic, sin internet)">{progZip ? ("Armando el .zip… " + progZip.hechos + "/" + progZip.total) : "⬇ Descargar informe con audios (.zip)"}</V2.Boton>
+            <V2.Boton tipo="secundario" onClick={function () { descargarWord(md, titulo, drive); }} title={drive ? "Word con los botones a los audios y análisis de Drive" : "Sin subir a Drive, el Word no trae botones: donde va un audio queda el texto “Audio de la llamada N”"}>Word (.doc)</V2.Boton>
             <V2.Boton tipo="secundario" onClick={function () { setEditando(!editando); }}>{editando ? "Ver cómo queda" : "✎ Corregir texto"}</V2.Boton>
             <V2.Boton tipo="secundario" onClick={copiar}>Copiar texto</V2.Boton>
-            <span className="v2-sub" style={{ display: "inline" }}>{nAudios ? nAudios + " audio" + (nAudios === 1 ? "" : "s") + " en el informe · " : ""}Revisalo antes de mandarlo: lo redacta la IA.</span>
+            <span className="v2-sub" style={{ display: "inline" }}>{nAudios ? nAudios + " audio" + (nAudios === 1 ? "" : "s") + " en el informe · " : ""}{nAnalisis ? nAnalisis + " análisis por llamada · " : ""}Revisalo antes de mandarlo: lo redacta la IA.</span>
           </div>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, marginBottom: 8 }}>
+            <input type="checkbox" checked={compartir} disabled={!!progDrive} onChange={function (e) { setCompartir(e.target.checked); }} />
+            En Drive, que cualquiera con el link pueda ver y descargar (para que el cliente abra los botones sin pedir acceso)
+          </label>
+          {drive && <V2.Aviso tipo="ok">
+            En Google Drive: <a href={drive.carpeta} target="_blank" rel="noopener" style={{ fontWeight: 700 }}>carpeta del informe</a> · <a href={drive.informe} target="_blank" rel="noopener" style={{ fontWeight: 700 }}>informe (Google Doc)</a>.
+            {" "}Los botones de descarga del informe (en Drive, en el Word y en esta vista) llevan a los audios y análisis de esa carpeta.{drive.compartida ? " Cualquiera con el link puede verlos." : " Solo los ve quien tenga acceso a la carpeta."}
+            {editando ? " Si corregís el texto, volvé a subirlo." : ""}
+          </V2.Aviso>}
           {editando
             ? <textarea value={md} onChange={function (e) { setMd(e.target.value); }} rows={22} aria-label="Texto del informe"
                 style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.5 })} />
             : <div className="v2i-doc" style={{ border: "1px solid var(--linea)", borderRadius: 8, padding: "14px 18px", maxHeight: "55vh", overflowY: "auto", background: "#fff" }}
-                dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md, { audio: audioPrevia }) }} />}
+                dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md, drive ? { audio: function (n) { return audioPrevia(n) + " " + botonesDrive(drive).audio(n); }, analisis: botonesDrive(drive).analisis } : { audio: audioPrevia, analisis: analisisPrevia }) }} />}
+          {nAnalisis > 0 && md.search(RE_ANALISIS) < 0 && <div className="v2-sub" style={{ marginTop: 6 }}>El prompt no pide botones de análisis en el informe: igual se sube el análisis de cada llamada a Drive (carpeta Análisis).</div>}
         </div>}
       </div>
     </V2.Modal>;
@@ -357,6 +462,7 @@
     var stN = useState(t ? t.nombre : ""); var nombre = stN[0], setNombre = stN[1];
     var stC = useState(t ? t.cliente : ""); var cliente = stC[0], setCliente = stC[1];
     var stP = useState(t ? t.prompt : PROMPT_EJEMPLO); var prompt = stP[0], setPrompt = stP[1];
+    var stD = useState(t ? t.carpetaDrive : ""); var carpetaDrive = stD[0], setCarpetaDrive = stD[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
     var stE = useState(""); var err = stE[0], setErr = stE[1];
     var clientes = props.clientes.slice(); if (cliente && clientes.indexOf(cliente) < 0) clientes.push(cliente);
@@ -365,7 +471,7 @@
       var n = nombre.trim();
       if (n.length < 3) { setErr("Poné un nombre al informe (al menos 3 letras)."); return; }
       if (prompt.trim().length < 20) { setErr("Escribí el prompt: qué tiene que tener el informe (al menos 20 letras)."); return; }
-      var nuevo = { id: t ? t.id : nuevoId(), nombre: n, cliente: cliente, prompt: prompt.trim(), actualizadoPor: (V2.usuario && V2.usuario.email) || "", actualizadoEn: new Date().toISOString() };
+      var nuevo = { id: t ? t.id : nuevoId(), nombre: n, cliente: cliente, prompt: prompt.trim(), carpetaDrive: carpetaDrive.trim(), actualizadoPor: (V2.usuario && V2.usuario.email) || "", actualizadoEn: new Date().toISOString() };
       var lista = props.tipos.filter(function (x) { return x.id !== nuevo.id; }).concat([nuevo]);
       setGuardando(true); setErr("");
       guardarTipos(lista).then(function () { props.onVolver({ tipo: "ok", texto: "Se guardó el informe “" + n + "”." }); })
@@ -394,12 +500,17 @@
           Qué tiene que analizar en cada llamada y qué tiene que tener el informe: criterios, secciones, tablas, foco y tono. Al generarlo desde Buscar y analizar,
           la IA recibe la transcripción de cada llamada tildada (y su análisis, si ya estaba analizada), la analiza según este prompt y redacta el informe.
           La IA respeta lo que pidas: título, grillas (por ejemplo, la calificación de cada gestor), el análisis de cada audio y, si pedís <b>el audio de cada llamada</b>,
-          el informe trae un reproductor en ese lugar y se descarga en un .zip con los audios.
+          el informe trae botones para escucharlo y descargarlo; si pedís <b>un botón con el análisis de cada audio</b>, trae el botón al análisis de esa llamada.
+          Con “☁ Subir a Google Drive” los audios y el análisis de cada llamada quedan en una carpeta de Drive y los botones llevan ahí.
           {!t && <span> Arranca con un ejemplo: adaptalo.</span>}
         </div>
         <textarea id="inf-prompt" value={prompt} rows={12} onChange={function (e) { setPrompt(e.target.value); setErr(""); }}
           style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" })} />
         {t && prompt !== PROMPT_EJEMPLO && <div style={{ marginTop: 4 }}><a className="v2-sub" style={{ cursor: "pointer", display: "inline" }} onClick={function () { setPrompt(PROMPT_EJEMPLO); }}>Usar el prompt de ejemplo</a></div>}
+        <label htmlFor="inf-drive" style={Object.assign({}, etq, { marginTop: 12 })}>Carpeta de Google Drive (opcional)</label>
+        <div className="v2-sub" style={{ marginBottom: 6 }}>Link o ID de la carpeta donde se crea, en cada informe, una carpeta con los audios, el análisis de cada llamada y el informe. Vacío = en “Mi unidad” de quien lo genera.</div>
+        <input id="inf-drive" value={carpetaDrive} placeholder="https://drive.google.com/drive/folders/…" onChange={function (e) { setCarpetaDrive(e.target.value); }}
+          style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box" })} />
         {err && <V2.Aviso tipo="error">{err}</V2.Aviso>}
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
           <V2.Boton onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : (t ? "Guardar" : "Crear informe")}</V2.Boton>
