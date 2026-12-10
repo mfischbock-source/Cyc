@@ -14,7 +14,7 @@ switch ($accion) {
     // {accion:"clientes"} → {ok, clientes:[{cliente, carteras:[{crm,nombre}]}]}
     case 'clientes': {
         $out = [];
-        foreach (mapaClientes() as $cliente => $carteras) {
+        foreach (mapaClientesCompleto() as $cliente => $carteras) {   // 10/12/2026: + los agregados en Configuración → Clientes
             $out[] = ['cliente' => $cliente, 'carteras' => $carteras];
         }
         respond(['ok' => true, 'clientes' => $out]);

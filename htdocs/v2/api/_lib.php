@@ -130,7 +130,7 @@ function getDB(): PDO {
 // ── Mapa ÚNICO cliente → carteras (PLAN-V2.md § 3.1). Nombres de cliente IGUALES
 // a usuarios.cliente / agentes_ia.nombre. Los que no tienen CRM confirmado quedan
 // con carteras:[] hasta que se confirmen (NO inventar números de CRM).
-function mapaClientes(): array {
+function mapaClientesBase(): array {
     return [
         'Banco Santander'   => [['crm' => 28, 'nombre' => 'Santander']],
         'Banco Galicia'     => [['crm' => 8,  'nombre' => 'Galicia']],
@@ -142,6 +142,46 @@ function mapaClientes(): array {
         'Argenpesos'        => [],
         'Banco Hipotecario' => [],
     ];
+}
+
+// ── Clientes agregados desde Configuración → Clientes (10/12/2026) ──────────
+// Se guardan en v2/api/datos/clientes.json (lo escribe clientes.php; la carpeta lleva
+// .htaccess "Require all denied"). Formato: {"clientes":[{"cliente","carteras":[{"crm"|null,"nombre"}],
+// "actualizadoPor","actualizadoEn"}]}. Un nombre igual a uno de la base le SUMA carteras.
+function archivoClientesExtra(): string { return __DIR__ . '/datos/clientes.json'; }
+function clientesExtra(): array {
+    $f = archivoClientesExtra();
+    if (!is_file($f)) return [];
+    $j = json_decode((string) @file_get_contents($f), true);
+    return (is_array($j) && is_array($j['clientes'] ?? null)) ? $j['clientes'] : [];
+}
+// Base + agregados, con TODAS las carteras (también las que no tienen CRM). Para el catálogo
+// del navegador (Material, Gestores, Parámetros, filtros). Las carteras sin CRM llevan crm null.
+function mapaClientesCompleto(): array {
+    $mapa = mapaClientesBase();
+    foreach (clientesExtra() as $x) {
+        $cli = trim((string) ($x['cliente'] ?? ''));
+        if ($cli === '') continue;
+        if (!isset($mapa[$cli])) $mapa[$cli] = [];
+        foreach ((array) ($x['carteras'] ?? []) as $c) {
+            $nom = trim((string) ($c['nombre'] ?? ''));
+            $crm = (isset($c['crm']) && $c['crm'] !== null && $c['crm'] !== '') ? (int) $c['crm'] : null;
+            if ($nom === '' && $crm === null) continue;
+            $ya = false;
+            foreach ($mapa[$cli] as $e) { if (($crm !== null && (int) ($e['crm'] ?? 0) === $crm) || ($crm === null && ($e['nombre'] ?? '') === $nom)) { $ya = true; break; } }
+            if (!$ya) $mapa[$cli][] = ['crm' => $crm, 'nombre' => $nom !== '' ? $nom : ('CRM ' . $crm)];
+        }
+    }
+    return $mapa;
+}
+// El mapa que usan la búsqueda y la whitelist de CRM: solo carteras con CRM (las demás no se
+// pueden buscar en Neotel). Un cliente sin ninguna queda con [] (avisa "todavía no tiene carteras").
+function mapaClientes(): array {
+    $out = [];
+    foreach (mapaClientesCompleto() as $cli => $carteras) {
+        $out[$cli] = array_values(array_filter($carteras, function ($c) { return isset($c['crm']) && (int) $c['crm'] > 0; }));
+    }
+    return $out;
 }
 
 // Lista plana de todos los CRM conocidos (con cartera confirmada). Se usa como whitelist

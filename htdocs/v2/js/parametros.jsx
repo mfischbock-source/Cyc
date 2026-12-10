@@ -137,6 +137,26 @@
 
     var cambiarTema = function (i, patch) { setMsg(null); setTemas(temas.map(function (t, k) { return k === i ? Object.assign({}, t, patch) : t; })); };
 
+    // Copiar los atributos (y el contexto) de otro parámetro, de cualquier cliente o de DASA (10/12/2026).
+    // Reemplaza la tabla; "Deshacer" vuelve a lo que había.
+    var otrosParametros = (props.lista || []).filter(function (x) { return (!p || x.id !== p.id) && V2.temasValidos(x.temas || []).length; })
+      .slice().sort(function (a, b) { return V2.etiquetaParametro(a).localeCompare(V2.etiquetaParametro(b)); });
+    var stCop = useState(null); var copiado = stCop[0], setCopiado = stCop[1];   // {de, n, otroCliente, antes:{temas, contexto}}
+    var copiarDeParametro = function (id) {
+      var x = (props.lista || []).filter(function (o) { return o.id === id; })[0];
+      if (!x) return;
+      var nuevos = copiaTemas(V2.temasValidos(x.temas || []));
+      setCopiado({ de: V2.etiquetaParametro(x), n: nuevos.length, conCategorias: nuevos.some(function (t) { return t.categorias.length; }) && (x.tipo !== tipo || x.cliente !== cliente),
+        antes: { temas: temas, contexto: contexto } });
+      setTemas(nuevos.length ? nuevos : [temaVacio()]);
+      if (String(x.contexto || "").trim()) setContexto(x.contexto);
+      setMsg(null);
+    };
+    var deshacerCopia = function () {
+      if (!copiado) return;
+      setTemas(copiado.antes.temas); setContexto(copiado.antes.contexto); setCopiado(null);
+    };
+
     var cargarDeMetodo = function (id) {
       var m = props.metodos.filter(function (x) { return x.id === id; })[0];
       if (!m) return;
@@ -224,6 +244,19 @@
           (<a style={{ cursor: "pointer" }} onClick={function () { V2.irA("calificacion"); }}>Configuración → Calificación del audio</a>).
           Si un atributo tiene <b>categoría que aplica</b>, solo se revisa en las llamadas con esas tipificaciones.
         </div>
+        {otrosParametros.length > 0 && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 13 }}>
+          <label htmlFor="param-copiar-par" style={{ fontWeight: 700 }}>Copiar atributos de otro parámetro:</label>
+          <select id="param-copiar-par" value="" onChange={function (e) { copiarDeParametro(e.target.value); }} style={V2.estiloInput}>
+            <option value="">Elegir cliente / parámetro…</option>
+            {otrosParametros.map(function (x) { return <option key={x.id} value={x.id}>{V2.etiquetaParametro(x)} · {V2.temasValidos(x.temas || []).length} atributos</option>; })}
+          </select>
+          <span className="v2-sub" style={{ display: "inline" }}>Reemplaza los atributos de la tabla (y el contexto, si tiene). Después se pueden ajustar.</span>
+        </div>}
+        {copiado && <V2.Aviso tipo="ok" onCerrar={function () { setCopiado(null); }}>
+          Se copiaron {copiado.n} atributo{copiado.n === 1 ? "" : "s"} de “{copiado.de}”. Revisalos y tocá Guardar.
+          {copiado.conCategorias ? " Ojo: las categorías que aplican son tipificaciones del otro cliente; revisá que correspondan a este." : ""}{" "}
+          <a style={{ cursor: "pointer", fontWeight: 700 }} onClick={deshacerCopia}>Deshacer</a>
+        </V2.Aviso>}
         <div className="v2-tabla-caja" style={{ marginBottom: 8 }}>
           <table className="v2-tabla" style={{ minWidth: 960 }}>
             <thead><tr>

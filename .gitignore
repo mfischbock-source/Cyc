@@ -23,3 +23,5 @@ CYC*/
 # caches locales
 __pycache__/
 _anteriores/
+# clientes agregados en Configuración → Clientes (viven en el server)
+htdocs/v2/api/datos/
