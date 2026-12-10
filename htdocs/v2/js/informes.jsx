@@ -148,7 +148,7 @@
   }
 
   // ── Modal: Buscar y analizar → tildadas → "Informe para el cliente…" ───────────────────
-  // 1) transcribe las que no tienen transcripción (igual que al analizar), 2) manda las
+  // Paso 1: transcribe las que no tienen transcripción (igual que al analizar). Paso 2: manda las
   // transcripciones + el prompt del tipo de informe a la IA, que analiza y redacta el informe.
   V2.ModalInforme = function (props) { // {items:[{f, r|null}], mapaOps, obtenerTranscripcion(fila), onCerrar}
     var tipos = useTipos();
