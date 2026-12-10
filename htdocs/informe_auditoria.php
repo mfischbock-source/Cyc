@@ -19,6 +19,7 @@
  * 10/12/2026 (2ª versión): la IA ANALIZA cada llamada (su transcripción) según el prompt del tipo de
  * informe y redacta el informe; las que ya tenían análisis en la plataforma lo mandan como apoyo.
  * Devuelve {ok, informe: "texto en Markdown simple", modelo}. No guarda nada.
+ * Modelo: INFORME_MODELO de config.php o, si no está, claude-sonnet-4-5.
  * Pide sesión (cyc_requerir('usuario'), igual que analizar.php). Clave ANTHROPIC_API_KEY de config.php.
  */
 
@@ -55,7 +56,7 @@ if (!is_array($in)) ia_fallar(400, 'Pedido inválido.');
 if (!defined('ANTHROPIC_API_KEY') || !ANTHROPIC_API_KEY) ia_fallar(500, 'Falta la clave de la IA en el servidor.');
 
 $nombre  = ia_texto($in['informe']['nombre'] ?? '', 120);
-$prompt  = ia_texto($in['informe']['prompt'] ?? '', 6000);
+$prompt  = ia_texto($in['informe']['prompt'] ?? '', 20000);
 $cliente = ia_texto($in['cliente'] ?? '', 300);
 $periodo = ia_texto($in['periodo'] ?? '', 120);
 if ($prompt === '') ia_fallar(400, 'El informe elegido no tiene prompt: completalo en Configuración → Informe de auditoría a clientes.');
@@ -85,32 +86,43 @@ foreach ($llamadas as $i => $l) {
     $lineas[] = $bloque;
 }
 
-$sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Argentina. Auditás llamadas y redactás informes de auditoría "
-    . "para enviar al CLIENTE (la empresa que contrata la cobranza). Escribí en español rioplatense, profesional y claro. "
-    . "PASO 1: analizá cada llamada a partir de su transcripción, con los criterios y el foco que piden las indicaciones del tipo de informe. "
-    . "Si una llamada trae un análisis previo de la plataforma, usalo como apoyo, pero el criterio que manda es el del tipo de informe. "
-    . "PASO 2: redactá el informe EXACTAMENTE como lo piden las indicaciones: incluí TODAS las secciones, títulos, tablas, columnas y elementos que pidan, "
-    . "en el orden pedido y con los nombres que usen (por ejemplo, si piden una grilla con la calificación de cada gestor, armala con una fila por gestor). "
-    . "Si piden calificar, usá la escala de calificación que indiquen; si no indican una, usá 'escalaDeCalificacion' de los datos generales. "
-    . "AUDIOS: cada llamada tiene un número (Llamada N). Donde las indicaciones pidan el audio, la grabación, un botón o un link para escucharla, "
-    . "escribí exactamente el marcador [[audio:N]] (por ejemplo en una columna 'Audio' de una tabla, o debajo del análisis de esa llamada): "
-    . "la plataforma lo reemplaza por un reproductor. No escribas links, rutas ni nombres de archivo. Si no piden audios, no pongas marcadores. "
-    . "REGLAS: basate SOLO en las transcripciones y los datos que se te pasan; no inventes cifras, nombres, montos ni hechos. "
-    . "Los conteos y porcentajes que des tienen que salir de contar las llamadas que analizaste (decí sobre cuántas llamadas se calcula cada uno). "
-    . "Si una llamada no tiene transcripción o no es una conversación real (buzón, silencio, cortada), contala aparte y no la evalúes. "
-    . "No incluyas datos personales de deudores (nombres, DNI, teléfonos, direcciones). "
-    . "Formato de salida: Markdown simple, sin bloques de código: títulos con # y ##, listas con -, negritas con ** y tablas con | cuando ayuden. "
+// 10/12/2026 (3ª versión): el prompt del tipo de informe es LA consigna. Va en el system prompt (lo que más
+// pesa) y se repite al final del mensaje; las reglas de DASA solo agregan lo que el prompt no diga
+// (audios con [[audio:N]], no inventar, sin datos del deudor) y no imponen ninguna estructura propia.
+$sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Argentina. Vas a auditar llamadas y redactar un informe "
+    . "para enviar al CLIENTE (la empresa que contrata la cobranza), en español rioplatense, profesional y claro.\n\n"
+    . "LA CONSIGNA es el prompt del tipo de informe que está entre <consigna> y </consigna>. Es la instrucción principal y manda sobre todo lo demás:\n"
+    . "- Analizá cada llamada (su transcripción) con los criterios, puntos y escala que pida la consigna.\n"
+    . "- El informe tiene que tener EXACTAMENTE la estructura que pide la consigna: el título, las secciones, las tablas/grillas con sus columnas, "
+    . "el análisis de cada audio, en el mismo orden y con los mismos nombres. Si pide una grilla con la calificación de cada gestor, una fila por gestor. "
+    . "Si pide el análisis de cada audio, uno por cada llamada.\n"
+    . "- NO agregues secciones, títulos, tablas, notas ni aclaraciones que la consigna no pida, y no saques ni resumas las que pide. "
+    . "No uses una plantilla propia de informe.\n"
+    . "- Si la consigna no indica una escala de calificación, usá 'escalaDeCalificacion' de los datos generales.\n\n"
+    . "<consigna>\n" . $prompt . "\n</consigna>\n\n"
+    . "REGLAS DE DASA (además de la consigna):\n"
+    . "- AUDIOS: cada llamada tiene un número (Llamada N). Donde la consigna pida el audio, la grabación, un botón o un link para escucharla, "
+    . "escribí exactamente el marcador [[audio:N]] (por ejemplo en una columna 'Audio' de una tabla, o junto al análisis de esa llamada): "
+    . "la plataforma lo reemplaza por un botón para escucharla. No escribas links, rutas ni nombres de archivo. Si la consigna no pide audios, no pongas marcadores.\n"
+    . "- Basate SOLO en las transcripciones y los datos que se te pasan: no inventes cifras, nombres, montos ni hechos. "
+    . "Los conteos, promedios y porcentajes tienen que salir de contar las llamadas analizadas.\n"
+    . "- Una llamada sin transcripción o que no es una conversación real (buzón, silencio, cortada) no se evalúa; mencionala solo donde la consigna lo permita.\n"
+    . "- No incluyas datos personales de deudores (nombres, DNI, teléfonos, direcciones). Los nombres de los gestores sí.\n"
+    . "- Formato: Markdown simple, sin bloques de código: títulos con # y ##, listas con -, negritas con ** y tablas con |. "
     . "Devolvé solo el informe, sin comentarios antes ni después.";
 $texto = "Tipo de informe: " . ($nombre !== '' ? $nombre : 'Informe de auditoría') . "\n"
-    . "Indicaciones del tipo de informe:\n" . $prompt . "\n\n"
     . "Cliente: " . ($cliente !== '' ? $cliente : '(varios)') . "\n"
     . ($periodo !== '' ? "Período de las llamadas: $periodo\n" : '')
     . "Fecha del informe: " . date('d/m/Y') . "\n\n"
     . "Datos generales (JSON):\n" . $resumen . "\n\n"
     . "Llamadas a auditar (" . count($lineas) . "):\n\n" . implode("\n\n", $lineas) . "\n\n"
-    . "Analizá cada llamada según las indicaciones del tipo de informe y redactá el informe.";
+    . "Ahora redactá el informe siguiendo AL PIE DE LA LETRA la consigna (el prompt del tipo de informe), que repito:\n"
+    . "<consigna>\n" . $prompt . "\n</consigna>";
+// Modelo: INFORME_MODELO si está en config.php; si no, Sonnet (Haiku seguía mal las consignas largas
+// y armaba su propia estructura). Es UNA llamada por informe, no por audio.
+$modeloInforme = defined('INFORME_MODELO') && INFORME_MODELO ? INFORME_MODELO : 'claude-sonnet-4-5';
 $payload = [
-    'model'      => defined('ANALISIS_MODELO') ? ANALISIS_MODELO : 'claude-haiku-4-5',
+    'model'      => $modeloInforme,
     'max_tokens' => 16000,
     'system'     => $sistema,
     'messages'   => [['role' => 'user', 'content' => $texto]],
