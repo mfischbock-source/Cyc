@@ -287,7 +287,6 @@
           <b>{items.length}</b> llamada{items.length === 1 ? "" : "s"} analizada{items.length === 1 ? "" : "s"}: se crea una carpeta con sus grabaciones y un listado con {cols.length} columnas
           ({cols.slice(0, 5).map(function (c) { return c.encabezado || nombreCampo(c.campo); }).join(", ")}{cols.length > 5 ? "…" : ""}).
           {props.sinAnalisis > 0 && <span> {props.sinAnalisis} tildada{props.sinAnalisis === 1 ? "" : "s"} sin analizar no se incluye{props.sinAnalisis === 1 ? "" : "n"}.</span>}
-          {V2.puede("metodos") && <span> Template en <a style={{ cursor: "pointer" }} onClick={function () { props.onCerrar(); V2.irA("listado"); }}>Configuración → Listado de auditorías</a>.</span>}
         </div>
         <div>
           <label htmlFor="listado-titulo" style={{ display: "block", fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Nombre de la carpeta y del listado</label>
@@ -427,5 +426,7 @@
     </div>;
   }
 
-  V2.registrar({ id: "listado", titulo: "Listado de auditorías", grupo: "Configuración", icono: "📋", orden: 0.7, componente: PantallaListado });
+  // 10/12/2026: la pantalla de Configuración se reemplazó por "Informe de auditoría a clientes" (informes.jsx).
+  // El template guardado (o el de por defecto) lo sigue usando el modal de Buscar y analizar.
+  // V2.registrar({ id: "listado", titulo: "Listado de auditorías", grupo: "Configuración", icono: "📋", orden: 0.7, componente: PantallaListado });
 })();
