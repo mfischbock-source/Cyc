@@ -66,7 +66,7 @@
       }
       if ((m = /^(#{1,4})\s+(.*)$/.exec(l))) { cerrarLista(); var n = Math.min(4, m[1].length); out.push("<h" + n + ">" + enLinea(m[2]) + "</h" + n + ">"); }
       else if ((m = /^\s*[-*•]\s+(.*)$/.exec(l))) { if (lista !== "ul") { cerrarLista(); out.push("<ul>"); lista = "ul"; } out.push("<li>" + enLinea(m[1]) + "</li>"); }
-      else if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(l))) { if (lista !== "ol") { cerrarLista(); out.push("<ol>"); lista = "ol"; } out.push("<li>" + enLinea(m[1]) + "</li>"); }
+      else if ((m = /^\s*\d+[.\u0029]\s+(.*)$/.exec(l))) { if (lista !== "ol") { cerrarLista(); out.push("<ol>"); lista = "ol"; } out.push("<li>" + enLinea(m[1]) + "</li>"); }
       else if (/^\s*(---+|\*\*\*+)\s*$/.test(l)) { cerrarLista(); out.push("<hr>"); }
       else if (!l.trim()) { cerrarLista(); }
       else { cerrarLista(); out.push("<p>" + enLinea(l) + "</p>"); }
