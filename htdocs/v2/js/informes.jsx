@@ -54,7 +54,9 @@
   function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function enLinea(t) { return esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>"); }
   function celdas(l) { return l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); }); }
-  V2.mdAHtml = function (md) {
+  // opts.audio(n) → HTML que reemplaza al marcador [[audio:N]] (lo pone la IA donde el prompt pide el audio).
+  var RE_AUDIO = /\[\[\s*audio\s*:\s*(\d+)\s*\]\]/gi;
+  V2.mdAHtml = function (md, opts) {
     var ls = String(md || "").replace(/\r/g, "").split("\n"), out = [], i = 0, lista = null;
     var cerrarLista = function () { if (lista) { out.push("</" + lista + ">"); lista = null; } };
     while (i < ls.length) {
@@ -76,11 +78,14 @@
       i++;
     }
     cerrarLista();
-    return out.join("\n");
+    var html = out.join("\n");
+    var fa = opts && opts.audio;
+    return html.replace(RE_AUDIO, function (m, n) { return fa ? fa(parseInt(n, 10)) : "🔊 Audio de la llamada " + n; });
   };
   var CSS_INFORME = ".v2i-doc{font-size:13.5px;line-height:1.55;color:#1d2a1f}.v2i-doc h1{font-size:20px;margin:6px 0 10px}.v2i-doc h2{font-size:16px;margin:16px 0 6px}"
     + ".v2i-doc h3,.v2i-doc h4{font-size:14px;margin:12px 0 4px}.v2i-doc p{margin:6px 0}.v2i-doc ul,.v2i-doc ol{margin:6px 0 6px 22px;padding:0}"
-    + ".v2i-doc table{border-collapse:collapse;margin:8px 0;font-size:12.5px}.v2i-doc th,.v2i-doc td{border:1px solid #cfd8cf;padding:4px 8px;text-align:left}.v2i-doc th{background:#eef3ee}";
+    + ".v2i-doc table{border-collapse:collapse;margin:8px 0;font-size:12.5px}.v2i-doc th,.v2i-doc td{border:1px solid #cfd8cf;padding:4px 8px;text-align:left}.v2i-doc th{background:#eef3ee}"
+    + ".v2i-doc audio{width:230px;height:32px;vertical-align:middle}";
 
   function nombreSeguro(t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 90) || "informe"; }
   function bajar(blob, nombre) {
@@ -92,8 +97,62 @@
     var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>"
       + "<head><meta charset='utf-8'><title>" + esc(titulo) + "</title><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4}"
       + "h1{font-size:18pt;color:#2f5d2c}h2{font-size:14pt;color:#2f5d2c}h3{font-size:12pt}table{border-collapse:collapse}th,td{border:1px solid #999;padding:4px 8px}th{background:#e8f0e6}</style></head><body>"
-      + V2.mdAHtml(md) + "</body></html>";
+      + V2.mdAHtml(md, { audio: function (n) { return "🔊 Audio de la llamada " + n + " (va en el .zip del informe)"; } }) + "</body></html>";
     bajar(new Blob(["﻿", html], { type: "application/msword" }), nombreSeguro(titulo) + ".doc");
+  }
+  function audiosUsados(md) {
+    var vistos = {}, out = [], m; RE_AUDIO.lastIndex = 0;
+    while ((m = RE_AUDIO.exec(md))) { var n = parseInt(m[1], 10); if (!vistos[n]) { vistos[n] = 1; out.push(n); } }
+    RE_AUDIO.lastIndex = 0;
+    return out;
+  }
+  function extAudio(blob, grab) {
+    var t = String((blob && blob.type) || "");
+    if (/mpeg|mp3/.test(t)) return "mp3"; if (/wav/.test(t)) return "wav"; if (/ogg/.test(t)) return "ogg"; if (/webm/.test(t)) return "webm"; if (/mp4|m4a|aac/.test(t)) return "m4a";
+    var m = /\.([a-z0-9]{2,4})$/i.exec(String(grab || "")); return m ? m[1].toLowerCase() : "wav";
+  }
+  // Informe para mandar al cliente: .zip con informe.html (con reproductor en cada [[audio:N]]),
+  // la carpeta audios/ con las grabaciones que menciona y el logo. Se abre con doble clic, sin internet.
+  function descargarZip(md, titulo, usadas, setProg) {
+    if (typeof JSZip === "undefined") return Promise.reject(new Error("No se cargó la librería del .zip: recargá la página."));
+    var zip = new JSZip(), nums = audiosUsados(md), nombres = {}, faltan = [], hechos = 0;
+    setProg({ hechos: 0, total: nums.length });
+    var logo = fetch("img/logo-dasa.png").then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) { zip.file("logo-dasa.png", b); return true; }, function () { return false; });
+    var cadena = Promise.resolve();
+    nums.forEach(function (n) {
+      cadena = cadena.then(function () {
+        var it = usadas[n - 1];
+        if (!it) { faltan.push(n); return; }
+        return fetch(V2.urlAudio(it.f.grabacion), { credentials: "same-origin" }).then(function (r) {
+          var ct = r.headers.get("content-type") || "";
+          if (!r.ok || ct.indexOf("json") >= 0 || ct.indexOf("html") >= 0) throw new Error("no está");
+          return r.blob();
+        }).then(function (b) {
+          var nom = "audios/llamada-" + n + (it.f.idLlamada ? "_" + nombreSeguro(it.f.idLlamada) : "") + "." + extAudio(b, it.f.grabacion);
+          zip.file(nom, b); nombres[n] = nom;
+        }, function () { faltan.push(n); })
+          .then(function () { hechos++; setProg({ hechos: hechos, total: nums.length }); });
+      });
+    });
+    return Promise.all([cadena, logo]).then(function (res) {
+      var conLogo = res[1];
+      var cuerpo = V2.mdAHtml(md, { audio: function (n) {
+        if (!nombres[n]) return "<span class='sin'>Audio de la llamada " + n + " no disponible</span>";
+        return "<span class='aud'><audio controls preload='none' src='" + esc(nombres[n]) + "'></audio> <a href='" + esc(nombres[n]) + "' download>descargar</a></span>";
+      } });
+      var html = "<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + esc(titulo) + "</title><style>"
+        + "body{font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1d2a1f;max-width:1100px;margin:24px auto;padding:0 18px;line-height:1.5;font-size:15px}"
+        + "header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #437540;padding-bottom:12px;margin-bottom:18px}header img{height:44px}"
+        + "h1{font-size:26px;color:#2f5d2c;margin:8px 0}h2{font-size:20px;color:#2f5d2c;margin:24px 0 8px}h3{font-size:16px;margin:16px 0 6px}"
+        + "table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px}th,td{border:1px solid #c9d4c9;padding:6px 9px;text-align:left;vertical-align:top}th{background:#e8f0e6}"
+        + "tr:nth-child(even) td{background:#fafcfa}audio{width:240px;height:34px;vertical-align:middle}.aud a{font-size:12px;color:#437540}.sin{color:#999;font-size:13px}"
+        + "footer{margin-top:30px;border-top:1px solid #ddd;padding-top:8px;font-size:12px;color:#888}@media print{audio,.aud a{display:none}}</style></head><body>"
+        + "<header>" + (conLogo ? "<img src='logo-dasa.png' alt='DASA'>" : "") + "<div style='color:#666;font-size:13px'>" + esc(titulo) + "</div></header>"
+        + cuerpo + "<footer>Informe generado por DASA · " + V2.hoy().split("-").reverse().join("/") + "</footer></body></html>";
+      zip.file("informe.html", html);
+      zip.file("LEEME.txt", "Abrí informe.html (doble clic). Los audios están en la carpeta audios/ y se escuchan desde el informe.\r\nNo separes informe.html de la carpeta audios.\r\n");
+      return zip.generateAsync({ type: "blob" }).then(function (b) { bajar(b, nombreSeguro(titulo) + ".zip"); return { audios: Object.keys(nombres).length, faltan: faltan }; });
+    });
   }
 
   // ── Datos que van a la IA (sin DNI ni teléfono del deudor) ───────────────────────────────
@@ -112,7 +171,7 @@
       var fecha = String(f.inicio || (r && r.fecha) || "").slice(0, 10);
       if (fecha) fechas.push(fecha);
       var cli = (r && r.cliente) || f.cliente || ""; if (cli && !f.manual) clientes[cli] = 1;
-      var l = { fecha: V2.fmtFecha(fecha), cliente: f.manual ? "" : cli, cartera: f.cartera || "", gestor: V2.nombreOperador(mapaOps, (r && r.usuario) || f.usuario),
+      var l = { n: llamadas.length + 1, idLlamada: f.idLlamada || (r && r.idLlamada) || "", fecha: V2.fmtFecha(fecha), cliente: f.manual ? "" : cli, cartera: f.cartera || "", gestor: V2.nombreOperador(mapaOps, (r && r.usuario) || f.usuario),
         tipif: (r && r.tipif) || f.tipif || "", duracion: V2.fmtDur((r && r.durSeg) || f.durSeg) };
       if (it.tx) l.transcripcion = String(it.tx).slice(0, MAX_TRANSCRIPCION);
       if (r) {
@@ -132,7 +191,9 @@
       llamadas.push(l);
     });
     fechas.sort();
-    var resumen = { llamadasSeleccionadas: items.length, conTranscripcion: llamadas.filter(function (l) { return l.transcripcion; }).length, conAnalisisPrevio: conAnalisis };
+    var esc0 = (V2.escalas || []).filter(function (e) { return e.predeterminada; })[0];
+    var escala = esc0 ? V2.ordenarNiveles(esc0.niveles).map(function (nv, k, arr) { return nv.nombre + ": " + nv.desde + "% a " + (arr[k + 1] ? arr[k + 1].desde - 1 : 100) + "%"; }) : [];
+    var resumen = { escalaDeCalificacion: escala, llamadasSeleccionadas: items.length, conTranscripcion: llamadas.filter(function (l) { return l.transcripcion; }).length, conAnalisisPrevio: conAnalisis };
     if (conAnalisis) {
       resumen.analisisPrevios = {
         nota: "Solo de las " + conAnalisis + " llamadas que ya estaban analizadas en la plataforma, con su parámetro de análisis.",
@@ -169,6 +230,8 @@
     var stMd = useState(""); var md = stMd[0], setMd = stMd[1];
     var stEd = useState(false); var editando = stEd[0], setEditando = stEd[1];
     var stAv = useState(""); var aviso = stAv[0], setAviso = stAv[1];
+    var stU = useState([]); var usadas = stU[0], setUsadas = stU[1];   // llamada N del informe = usadas[N-1]
+    var stZ = useState(null); var progZip = stZ[0], setProgZip = stZ[1];
     var corriendo = !!fase;
     var conAnalisis = items.filter(function (it) { return it.r; }).length;
     var demasiadas = items.length > MAX_LLAMADAS;
@@ -203,6 +266,7 @@
           .filter(function (it) { return it.tx || it.r; });
         if (!usar.length) throw new Error("No se pudo transcribir ninguna de las llamadas tildadas.");
         var datos = armarDatos(usar, props.mapaOps);
+        setUsadas(usar);
         setFase({ texto: "La IA está analizando " + usar.length + " llamada" + (usar.length === 1 ? "" : "s") + " y redactando el informe… puede tardar unos minutos", hechos: 0, total: 0 });
         return V2.api(URL_IA, { informe: { nombre: tipo.nombre, prompt: tipo.prompt }, cliente: datos.cliente, periodo: datos.periodo, resumen: datos.resumen, llamadas: datos.llamadas }, 300000)
           .then(function (d) { setMd(d.informe || ""); if (d.cortado) setAviso("El informe salió muy largo y quedó cortado al final: revisalo o pedí menos detalle en el prompt."); });
@@ -214,6 +278,18 @@
       try { navigator.clipboard.writeText(md).then(function () { setAviso("Texto copiado."); }, function () { setAviso("No se pudo copiar: seleccionalo a mano."); }); }
       catch (e) { setAviso("No se pudo copiar: seleccionalo a mano."); }
     };
+    var audioPrevia = function (n) {
+      var it = usadas[n - 1];
+      return it ? "<audio controls preload='none' src='" + esc(V2.urlAudio(it.f.grabacion)) + "' title='Llamada " + n + "'></audio>" : "🔊 Audio de la llamada " + n;
+    };
+    var bajarZip = function () {
+      setAviso(""); setErr("");
+      descargarZip(md, titulo, usadas, setProgZip).then(function (r) {
+        setAviso("Se descargó el .zip" + (r.audios ? " con " + r.audios + " audio" + (r.audios === 1 ? "" : "s") : " (el informe no tiene audios)") + ". Mandalo completo al cliente: abre informe.html."
+          + (r.faltan.length ? " No se encontró el audio de la" + (r.faltan.length === 1 ? " llamada " : "s llamadas ") + r.faltan.join(", ") + "." : ""));
+      }, function (e) { setErr("No se pudo armar el .zip: " + ((e && e.message) || e)); }).then(function () { setProgZip(null); });
+    };
+    var nAudios = md ? audiosUsados(md).length : 0;
     var pct = fase && fase.total ? Math.round(fase.hechos / fase.total * 100) : 0;
 
     return <V2.Modal titulo="Informe para el cliente" onCerrar={corriendo ? function () {} : props.onCerrar} ancho={md ? 900 : 660}>
@@ -259,16 +335,17 @@
         {aviso && <V2.Aviso tipo="info" onCerrar={function () { setAviso(""); }}>{aviso}</V2.Aviso>}
         {md && !corriendo && <div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
-            <V2.Boton onClick={function () { descargarWord(md, titulo); }}>⬇ Descargar Word (.doc)</V2.Boton>
+            <V2.Boton disabled={!!progZip} onClick={bajarZip} title="informe.html con los reproductores de audio + carpeta audios/ (se abre con doble clic, sin internet)">{progZip ? ("Armando el .zip… " + progZip.hechos + "/" + progZip.total) : "⬇ Descargar informe con audios (.zip)"}</V2.Boton>
+            <V2.Boton tipo="secundario" onClick={function () { descargarWord(md, titulo); }} title="El Word no reproduce audios: donde va un audio queda el texto “Audio de la llamada N”">Word (.doc)</V2.Boton>
             <V2.Boton tipo="secundario" onClick={function () { setEditando(!editando); }}>{editando ? "Ver cómo queda" : "✎ Corregir texto"}</V2.Boton>
             <V2.Boton tipo="secundario" onClick={copiar}>Copiar texto</V2.Boton>
-            <span className="v2-sub" style={{ display: "inline" }}>Revisalo antes de mandarlo: lo redacta la IA.</span>
+            <span className="v2-sub" style={{ display: "inline" }}>{nAudios ? nAudios + " audio" + (nAudios === 1 ? "" : "s") + " en el informe · " : ""}Revisalo antes de mandarlo: lo redacta la IA.</span>
           </div>
           {editando
             ? <textarea value={md} onChange={function (e) { setMd(e.target.value); }} rows={22} aria-label="Texto del informe"
                 style={Object.assign({}, V2.estiloInput, { width: "100%", boxSizing: "border-box", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.5 })} />
             : <div className="v2i-doc" style={{ border: "1px solid var(--linea)", borderRadius: 8, padding: "14px 18px", maxHeight: "55vh", overflowY: "auto", background: "#fff" }}
-                dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md) }} />}
+                dangerouslySetInnerHTML={{ __html: V2.mdAHtml(md, { audio: audioPrevia }) }} />}
         </div>}
       </div>
     </V2.Modal>;
@@ -316,6 +393,8 @@
         <div className="v2-sub" style={{ marginBottom: 6, lineHeight: 1.5 }}>
           Qué tiene que analizar en cada llamada y qué tiene que tener el informe: criterios, secciones, tablas, foco y tono. Al generarlo desde Buscar y analizar,
           la IA recibe la transcripción de cada llamada tildada (y su análisis, si ya estaba analizada), la analiza según este prompt y redacta el informe.
+          La IA respeta lo que pidas: título, grillas (por ejemplo, la calificación de cada gestor), el análisis de cada audio y, si pedís <b>el audio de cada llamada</b>,
+          el informe trae un reproductor en ese lugar y se descarga en un .zip con los audios.
           {!t && <span> Arranca con un ejemplo: adaptalo.</span>}
         </div>
         <textarea id="inf-prompt" value={prompt} rows={12} onChange={function (e) { setPrompt(e.target.value); setErr(""); }}

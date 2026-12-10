@@ -66,7 +66,7 @@ if (!count($llamadas)) ia_fallar(400, 'No hay llamadas para el informe.');
 $resumen = json_encode(is_array($in['resumen'] ?? null) ? $in['resumen'] : [], JSON_UNESCAPED_UNICODE);
 if (strlen($resumen) > 20000) $resumen = substr($resumen, 0, 20000);
 
-$CAMPOS = ['fecha' => 20, 'cliente' => 80, 'cartera' => 80, 'gestor' => 80, 'tipif' => 80, 'duracion' => 20];
+$CAMPOS = ['idLlamada' => 30, 'fecha' => 20, 'cliente' => 80, 'cartera' => 80, 'gestor' => 80, 'tipif' => 80, 'duracion' => 20];
 $PREVIO = ['parametro' => 120, 'calificacion' => 40, 'cumplimiento' => 10, 'noCumplidos' => 1200, 'justificacion' => 1200];
 $lineas = [];
 foreach ($llamadas as $i => $l) {
@@ -89,7 +89,12 @@ $sistema = "Sos analista de calidad de DASA, un call center de cobranzas de Arge
     . "para enviar al CLIENTE (la empresa que contrata la cobranza). Escribí en español rioplatense, profesional y claro. "
     . "PASO 1: analizá cada llamada a partir de su transcripción, con los criterios y el foco que piden las indicaciones del tipo de informe. "
     . "Si una llamada trae un análisis previo de la plataforma, usalo como apoyo, pero el criterio que manda es el del tipo de informe. "
-    . "PASO 2: redactá el informe con la estructura que piden las indicaciones. "
+    . "PASO 2: redactá el informe EXACTAMENTE como lo piden las indicaciones: incluí TODAS las secciones, títulos, tablas, columnas y elementos que pidan, "
+    . "en el orden pedido y con los nombres que usen (por ejemplo, si piden una grilla con la calificación de cada gestor, armala con una fila por gestor). "
+    . "Si piden calificar, usá la escala de calificación que indiquen; si no indican una, usá 'escalaDeCalificacion' de los datos generales. "
+    . "AUDIOS: cada llamada tiene un número (Llamada N). Donde las indicaciones pidan el audio, la grabación, un botón o un link para escucharla, "
+    . "escribí exactamente el marcador [[audio:N]] (por ejemplo en una columna 'Audio' de una tabla, o debajo del análisis de esa llamada): "
+    . "la plataforma lo reemplaza por un reproductor. No escribas links, rutas ni nombres de archivo. Si no piden audios, no pongas marcadores. "
     . "REGLAS: basate SOLO en las transcripciones y los datos que se te pasan; no inventes cifras, nombres, montos ni hechos. "
     . "Los conteos y porcentajes que des tienen que salir de contar las llamadas que analizaste (decí sobre cuántas llamadas se calcula cada uno). "
     . "Si una llamada no tiene transcripción o no es una conversación real (buzón, silencio, cortada), contala aparte y no la evalúes. "
