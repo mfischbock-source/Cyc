@@ -113,8 +113,8 @@ def sin_secretos_en_codigo():
 TOKENS_FILTRADOS = ("dasa-neotel-9f3k2p7x-2026", "dasa-audio-2026-seguro")
 # Endpoints web: todos deben pasar por cyc_requerir() (ver htdocs/cyc_auth.php).
 ENDPOINTS = ("neotel_sql.php", "analizar.php", "transcribir.php", "upload.php", "audio.php",
-             "whatsapp.php", "create_user.php", "corregir_examen.php", "audio_manual.php", "generar_examen.php", "v2/api/_lib.php", "v2/api/clientes.php", "informe_auditoria.php")
-ENDPOINTS_SUPER = ("upload.php", "whatsapp.php", "create_user.php", "generar_examen.php", "v2/api/clientes.php")
+             "whatsapp.php", "create_user.php", "corregir_examen.php", "audio_manual.php", "generar_examen.php", "v2/api/_lib.php", "v2/api/clientes.php", "v2/api/conexiones.php", "informe_auditoria.php")
+ENDPOINTS_SUPER = ("upload.php", "whatsapp.php", "create_user.php", "generar_examen.php", "v2/api/clientes.php", "v2/api/conexiones.php")
 
 
 def endpoints_con_sesion():

@@ -134,8 +134,8 @@
     </span>;
   }
 
-  function NuevoGestor(props) { // {catalogo, existentes, onCerrar, onCreado}
-    var stF = useState({ name: "", user: "", legajo: "", neotelId: "", role: "gestor", cliente: "", cartera: "", pass: "" });
+  function NuevoGestor(props) { // {catalogo, existentes, inicial?: {neotelId, cliente, cartera}, onCerrar, onCreado}
+    var stF = useState(Object.assign({ name: "", user: "", legajo: "", neotelId: "", role: "gestor", cliente: "", cartera: "", pass: "" }, props.inicial || {}));
     var stV = useState(false); var verClave = stV[0], setVerClave = stV[1]; var f = stF[0], setF = stF[1];
     var stE = useState(""); var err = stE[0], setErr = stE[1];
     var stG = useState(false); var guardando = stG[0], setGuardando = stG[1];
@@ -164,7 +164,7 @@
         .then(function (perfil) { setGuardando(false); props.onCreado(perfil); })
         .catch(function (e) { setGuardando(false); setErr((e && e.message) || String(e)); });
     };
-    return <V2.Modal titulo="Nuevo gestor" onCerrar={props.onCerrar} ancho={620}>
+    return <V2.Modal titulo={props.inicial && props.inicial.neotelId ? "Dar acceso al gestor " + props.inicial.neotelId + " de Neotel" : "Nuevo gestor"} onCerrar={props.onCerrar} ancho={620}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
         <V2.Campo etiqueta="Nombre y apellido"><input value={f.name} onChange={function (e) { set({ name: e.target.value }); }} placeholder="Ej: Juan Pérez" style={input} /></V2.Campo>
         <V2.Campo etiqueta="Usuario (para entrar)"><input value={f.user} onChange={function (e) { set({ user: e.target.value }); }} placeholder="Ej: juan.perez" style={input} /></V2.Campo>
@@ -203,6 +203,17 @@
     var stOk = useState(null); var ok = stOk[0], setOk = stOk[1];
     var stF = useState({}); var errFila = stF[0], setErrFila = stF[1];
     var stB = useState(null); var borrando = stB[0], setBorrando = stB[1];
+    // 14/12/2026: además de los cargados a mano, los gestores que aparecen en Neotel (últimos 30 días),
+    // vía Configuración → Conexiones (V2.gestoresNeotel). Los que no tienen cuenta se pueden "dar de alta".
+    var stNt = useState(null); var neotel = stNt[0], setNeotel = stNt[1];   // null = cargando · {gestores, desde} · {error}
+    var stOr = useState(""); var fOrigen = stOr[0], setFOrigen = stOr[1];   // "" | "manual" | "neotel"
+    var stIn = useState(null); var inicial = stIn[0], setInicial = stIn[1];
+    var cargarNeotel = function (forzar) {
+      setNeotel(null);
+      if (!V2.gestoresNeotel) { setNeotel({ error: "No se cargó la pantalla de Conexiones." }); return; }
+      V2.gestoresNeotel(forzar).then(function (d) { setNeotel({ gestores: d.gestores || [], desde: d.desde || "" }); }, function (e) { setNeotel({ error: (e && e.message) || "sin detalle" }); });
+    };
+    useEffect(function () { cargarNeotel(false); }, []);
 
     useEffect(function () {
       V2.api(V2.config.api.catalogo, { accion: "clientes" }).then(function (d) { setCatalogo(d.clientes || []); }).catch(function () { setCatalogo([]); });
@@ -224,12 +235,23 @@
     };
     var norm = function (s) { return String(s || "").toLowerCase(); };
     if (lista === null) return <V2.Cargando texto="Cargando gestores…" />;
-    var visibles = lista.filter(function (g) {
+    // Neotel: id → datos; y los de Neotel que no tienen cuenta (ningún gestor con ese ID de Neotel).
+    var porId = {}, conCuenta = {};
+    ((neotel && neotel.gestores) || []).forEach(function (n) { porId[String(n.id)] = n; });
+    lista.forEach(function (g) { if (g.neotelId) conCuenta[String(g.neotelId)] = 1; });
+    var soloNeotel = ((neotel && neotel.gestores) || []).filter(function (n) { return !conCuenta[String(n.id)]; }).map(function (n) {
+      var c = (n.crms || [])[0] || {};
+      return { id: "neotel-" + n.id, neotel: n, name: "Operador " + n.id, neotelId: String(n.id), cliente: c.cliente || "", cartera: c.cartera || "" };
+    });
+    var coincide = function (g) {
       if (fCli && g.cliente !== fCli) return false;
       return !q.trim() || (norm(g.name) + " " + norm(g.user) + " " + norm(g.legajo) + " " + norm(g.neotelId)).indexOf(norm(q.trim())) >= 0;
-    }).sort(function (a, b) { return norm(a.name).localeCompare(norm(b.name)); });
+    };
+    var visibles = (fOrigen === "neotel" ? [] : lista).filter(coincide).sort(function (a, b) { return norm(a.name).localeCompare(norm(b.name)); });
+    var visiblesNeotel = fOrigen === "manual" ? [] : soloNeotel.filter(coincide).sort(function (a, b) { return Number(a.neotelId) - Number(b.neotelId) || a.neotelId.localeCompare(b.neotelId); });
+    var fechaCorta = function (f) { return f ? V2.fmtFecha(f) : "—"; };
     var sinCartera = lista.filter(function (g) { return g.estado !== "inactivo" && (!g.cliente || (!g.cartera && carterasDe(catalogo, g.cliente).length > 1)); }).length;
-    var clientesUsados = []; lista.forEach(function (g) { if (g.cliente && clientesUsados.indexOf(g.cliente) < 0) clientesUsados.push(g.cliente); });
+    var clientesUsados = []; lista.concat(soloNeotel).forEach(function (g) { if (g.cliente && clientesUsados.indexOf(g.cliente) < 0) clientesUsados.push(g.cliente); });
     var est = Object.assign({}, V2.estiloInput, { padding: "4px 6px", fontSize: 12.5 });
 
     return <div>
@@ -243,19 +265,28 @@
           <option value="">Todos los clientes</option>
           {clientesUsados.sort().map(function (c) { return <option key={c} value={c}>{c}</option>; })}
         </select>
-        <span className="v2-sub">{visibles.length} gestor{visibles.length === 1 ? "" : "es"}</span>
-        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setOk(null); setNuevo(true); }}>+ Nuevo gestor</V2.Boton></span>
+        <select aria-label="Filtrar por origen" value={fOrigen} onChange={function (e) { setFOrigen(e.target.value); }} style={V2.estiloInput}>
+          <option value="">Cargados a mano y de Neotel</option>
+          <option value="manual">Cargados a mano</option>
+          <option value="neotel">De Neotel sin cuenta</option>
+        </select>
+        <span className="v2-sub">{visibles.length} cargado{visibles.length === 1 ? "" : "s"} a mano{neotel && neotel.gestores ? " · " + visiblesNeotel.length + " de Neotel sin cuenta" : ""}</span>
+        <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { setOk(null); setInicial(null); setNuevo(true); }}>+ Nuevo gestor</V2.Boton></span>
       </div>
-      {!visibles.length ? <div className="v2-sub" style={{ padding: 20 }}>{lista.length ? "Ningún gestor coincide con el filtro." : "Todavía no hay gestores. Creá el primero con “+ Nuevo gestor”."}</div>
+      {neotel === null && <div className="v2-sub" style={{ marginBottom: 8 }}>Buscando los gestores de Neotel…</div>}
+      {neotel && neotel.error && <V2.Aviso tipo="alerta">No se pudieron traer los gestores de Neotel ({neotel.error}). Se muestran solo los cargados a mano.{" "}
+        <V2.Boton tipo="link" chico onClick={function () { cargarNeotel(true); }}>Reintentar</V2.Boton></V2.Aviso>}
+      {!visibles.length && !visiblesNeotel.length ? <div className="v2-sub" style={{ padding: 20 }}>{lista.length || soloNeotel.length ? "Ningún gestor coincide con el filtro." : "Todavía no hay gestores. Creá el primero con “+ Nuevo gestor”."}</div>
         : <div className="v2-tabla-caja">
           <table className="v2-tabla v2-tarjetas">
-            <thead><tr><th>Gestor</th><th style={{ width: 170 }}>Rol</th><th>Cliente y cartera</th><th style={{ width: 110 }}>ID de Neotel</th><th style={{ width: 110 }}>Acceso</th><th style={{ width: 48 }}></th></tr></thead>
+            <thead><tr><th>Gestor</th><th style={{ width: 120 }}>Origen</th><th style={{ width: 170 }}>Rol</th><th>Cliente y cartera</th><th style={{ width: 110 }}>ID de Neotel</th><th style={{ width: 110 }}>Acceso</th><th style={{ width: 48 }}></th></tr></thead>
             <tbody>
               {visibles.map(function (g) {
                 var activo = g.estado !== "inactivo";
                 return <React.Fragment key={g.id}>
                   <tr className={activo ? "" : "v2-fila-sin"}>
                     <td><div style={{ fontWeight: 700 }}>{g.name || g.user || "—"}</div><span className="v2-sub">{g.user || "—"}{g.legajo ? (" · " + g.legajo) : ""}</span></td>
+                    <td data-label="Origen"><V2.Chip>Manual</V2.Chip>{g.neotelId && porId[String(g.neotelId)] && <span className="v2-sub" style={{ fontSize: 11.5 }} title="Tiene actividad en Neotel">✓ en Neotel · {fechaCorta(porId[String(g.neotelId)].ultimaFecha)}</span>}</td>
                     <td data-label="Rol"><select aria-label={"Rol de " + (g.name || g.user)} value={g.role} onChange={function (e) { guardar(g, { role: e.target.value }); }} style={est}>
                       {ROLES_GESTOR.map(function (r) { return <option key={r.v} value={r.v}>{r.label}</option>; })}
                     </select></td>
@@ -264,26 +295,39 @@
                     <td data-label="Acceso"><V2.Boton tipo={activo ? "secundario" : "primario"} chico onClick={function () { guardar(g, { estado: activo ? "inactivo" : "activo" }); }}>{activo ? "Desactivar" : "Activar"}</V2.Boton></td>
                     <td style={{ width: 48, textAlign: "right" }}><Basurero titulo={"Eliminar a " + (g.name || g.user)} onClick={function () { setBorrando(g.id); }} /></td>
                   </tr>
-                  {borrando === g.id && <tr><td colSpan={6} style={{ padding: "0 10px 10px" }}>
+                  {borrando === g.id && <tr><td colSpan={7} style={{ padding: "0 10px 10px" }}>
                     <V2.Aviso tipo="alerta">
                       ¿Eliminar a <b>{g.name || g.user}</b>? Deja de entrar a la capacitación y sale de esta lista (sus exámenes ya rendidos quedan en el Seguimiento).{" "}
                       <V2.Boton tipo="peligro" chico onClick={function () { eliminar(g); }}>Sí, eliminar</V2.Boton>{" "}
                       <V2.Boton tipo="secundario" chico onClick={function () { setBorrando(null); }}>Cancelar</V2.Boton>
                     </V2.Aviso>
                   </td></tr>}
-                  {errFila[g.id] && <tr><td colSpan={6} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error">{errFila[g.id]}</V2.Aviso></td></tr>}
+                  {errFila[g.id] && <tr><td colSpan={7} style={{ padding: "0 10px 10px" }}><V2.Aviso tipo="error">{errFila[g.id]}</V2.Aviso></td></tr>}
                 </React.Fragment>;
+              })}
+              {visiblesNeotel.map(function (g) {
+                var n = g.neotel;
+                return <tr key={g.id}>
+                  <td><div style={{ fontWeight: 700 }}>{g.name}</div><span className="v2-sub">Sin cuenta · última actividad {fechaCorta(n.ultimaFecha)}{n.marcadas ? " · " + n.marcadas + " llamadas" : ""}</span></td>
+                  <td data-label="Origen"><V2.Chip>Neotel</V2.Chip></td>
+                  <td data-label="Rol"><span className="v2-sub">—</span></td>
+                  <td data-label="Cliente y cartera">{g.cliente ? <span style={{ fontSize: 13 }}>{g.cliente}{g.cartera ? " · " + g.cartera : ""}<span className="v2-sub" style={{ fontSize: 11.5 }}>según sus llamadas</span></span>
+                    : <span className="v2-sub">{(n.crms || []).length ? "CRM " + n.crms[0].crm + " (sin cliente cargado)" : "—"}</span>}</td>
+                  <td data-label="ID de Neotel"><b className="v2-num">{g.neotelId}</b></td>
+                  <td data-label="Acceso"><V2.Boton chico onClick={function () { setOk(null); setInicial({ neotelId: g.neotelId, cliente: g.cliente, cartera: g.cartera }); setNuevo(true); }} title="Crearle usuario y contraseña para la capacitación">Dar acceso</V2.Boton></td>
+                  <td></td>
+                </tr>;
               })}
             </tbody>
           </table>
         </div>}
-      <div className="v2-sub" style={{ marginTop: 12, lineHeight: 1.6 }}><b>Gestor ingresante</b>: ve el material de tipo Inicial y Constante · <b>Gestor</b>: ve el de tipo Constante. En los dos casos, el material General y el de su cliente y cartera.</div>
-      {nuevo && <NuevoGestor catalogo={catalogo} existentes={lista} onCerrar={function () { setNuevo(false); }} onCreado={function (perfil) { setNuevo(false); setOk({ perfil: perfil }); }} />}
+      <div className="v2-sub" style={{ marginTop: 12, lineHeight: 1.6 }}><b>Manual</b>: cuenta cargada acá (usuario y contraseña) · <b>Neotel</b>: gestor con actividad en Neotel en los últimos 30 días que todavía no tiene cuenta; con “Dar acceso” se le crea, con su ID de Neotel ya cargado.<br /><b>Gestor ingresante</b>: ve el material de tipo Inicial y Constante · <b>Gestor</b>: ve el de tipo Constante. En los dos casos, el material General y el de su cliente y cartera.</div>
+      {nuevo && <NuevoGestor catalogo={catalogo} existentes={lista} inicial={inicial} onCerrar={function () { setNuevo(false); }} onCreado={function (perfil) { setNuevo(false); setOk({ perfil: perfil }); }} />}
     </div>;
   }
 
   function PantallaUsuarios() {
-    var stTab = useState("google"); var tab = stTab[0], setTab = stTab[1];
+    var stTab = useState(function () { var t = V2._tabUsuarios || "google"; V2._tabUsuarios = ""; return t; }); var tab = stTab[0], setTab = stTab[1];
     if (!V2.puede("usuarios")) return <V2.Aviso tipo="error">Tu rol no tiene permiso para administrar usuarios.</V2.Aviso>;
     var boton = function (id, txt) {
       var on = tab === id;
