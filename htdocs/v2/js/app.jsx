@@ -15,7 +15,7 @@ var GRUPOS = ["Calidad de audios", "Capacitación", "Configuración"];
 // La barra muestra solo los grupos; sus pantallas aparecen al tocarlos (03/12/2026).
 // Íconos de línea de un solo color (toman el color del texto), en lugar de emojis de colores (03/12/2026).
 // Pantallas que se muestran con la etiqueta "en desarrollo" en el menú (04/12/2026). Se pueden abrir igual.
-var EN_DESARROLLO = { "control-interno": 1, "cap-cursos": 1, "cap-seguimiento": 1 };
+var EN_DESARROLLO = { "control-interno": 1 };   // 14/12/2026: Material y Seguimiento ya no llevan la etiqueta
 // Pantallas "en desarrollo" que todavía NO se pueden abrir (08/12/2026): se ven en el menú, atenuadas y sin acción.
 var BLOQUEADAS = { "control-interno": 1 };
 var ICONO_GRUPO = { "Calidad de audios": "audio", "Capacitación": "capacitacion", "Configuración": "config" };
