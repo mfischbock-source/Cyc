@@ -754,6 +754,7 @@
     var stBo = useState(null); var borrando = stBo[0], setBorrando = stBo[1];
     var stCat = useState([]); var catalogo = stCat[0], setCatalogo = stCat[1];   // [{cliente, carteras:[{crm,nombre}]}]
     var stErr = useState(""); var err = stErr[0], setErr = stErr[1];
+    var stPlan = useState(false); var verPlan = stPlan[0], setVerPlan = stPlan[1];   // 14/12/2026: plan_ingreso.jsx
     var puedeEditar = V2.puede("capacitacion");
 
     var cargar = function () {
@@ -774,6 +775,7 @@
       datos.guardar(nuevo).catch(function (e) { setErr("No se pudo guardar “" + c.nombre + "”: " + errorTexto(e)); cargar(); });
     };
 
+    if (verPlan && V2.PlanIngreso) return <V2.PlanIngreso onVolver={function () { setVerPlan(false); }} />;
     if (editando) return <EditorCurso curso={editando} gestores={gestores} catalogo={catalogo} onCancelar={function () { setEditando(null); }} onGuardado={function () { setEditando(null); cargar(); }} />;
     if (cursos === null) return <V2.Cargando texto="Cargando material…" />;
 
@@ -813,7 +815,10 @@
           </select>
         </V2.Campo>
         <span className="v2-sub">{filtrados.length} material(es) · tocá una fila para verla o editarla</span>
-        {puedeEditar && <span style={{ marginLeft: "auto" }}><V2.Boton onClick={function () { abrir({}); }}>+ Nuevo material</V2.Boton></span>}
+        <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {V2.PlanIngreso && <V2.Boton tipo="secundario" onClick={function () { setVerPlan(true); }}>📋 Plan de ingreso de gestores</V2.Boton>}
+          {puedeEditar && <V2.Boton onClick={function () { abrir({}); }}>+ Nuevo material</V2.Boton>}
+        </span>
       </div>
       <div className="v2-sub" style={{ margin: "0 0 10px" }}>Los gestores ven este material al entrar con su usuario y contraseña (y en la versión anterior): lo ven si es General o de su cliente y cartera.</div>
 
