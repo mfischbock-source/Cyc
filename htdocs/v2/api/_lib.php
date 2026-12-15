@@ -135,8 +135,8 @@ function mapaClientesBase(): array {
         'Banco Santander'   => [['crm' => 28, 'nombre' => 'Santander']],
         'Banco Galicia'     => [['crm' => 8,  'nombre' => 'Galicia']],
         'QIDA'              => [['crm' => 31, 'nombre' => 'QIDA']],
-        'Edenor'            => [['crm' => 30, 'nombre' => 'Edenor'], ['crm' => 2, 'nombre' => 'Edenor 2']],
-        'Edesur'            => [],
+        'Edenor'            => [['crm' => 2,  'nombre' => 'Edenor']],   // 15/12/2026: el CRM 30 es Edesur Extra, no Edenor
+        'Edesur'            => [['crm' => 30, 'nombre' => 'Edesur Extra']],   // 15/12/2026
         'AYSA'              => [['crm' => 83, 'nombre' => 'AYSA']],
         'CREDIPEXPRESS'     => [['crm' => 33, 'nombre' => 'Crediexpress']],
         'Argenpesos'        => [],
